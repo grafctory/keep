@@ -16,15 +16,16 @@ describe them:
 - **Declarative Operations**: CRUD operations on linked data resources without handwritten queries
 - **Pluggable Connectors**: one storage API over every supported backend, through interchangeable connector packages
 
-| Layer      | Package                                                 | Description                       |
-|------------|---------------------------------------------------------|-----------------------------------|
-| Components | [@grafctory/keep]                                        | Core model-driven storage API     |
-|            | [@grafctory/keep-flake]                                  | Shape-driven traversal trees      |
-|            | [@grafctory/keep-suite]                                  | Connector conformance test suite  |
-| Connectors | [@grafctory/keep-rest]                                   | REST/JSON proxy connector         |
-|            | [*upcoming*](https://github.com/grafctory/keep/issues/1) | [SQL:2011] database connector     |
-|            | [*upcoming*](https://github.com/grafctory/keep/issues/2) | [GQL:2024] graph connector        |
-|            | [@grafctory/keep-sparql]                                 | [SPARQL 1.1] repository connector |
+| Layer      | Package                                                   | Description                              |
+|------------|-----------------------------------------------------------|------------------------------------------|
+| Components | [@grafctory/keep]                                         | Core model-driven storage API            |
+|            | [@grafctory/keep-flake]                                   | Shape-driven traversal trees             |
+|            | [@grafctory/keep-suite]                                   | Connector conformance test suite         |
+| Connectors | [@grafctory/keep-rest]                                    | REST/JSON proxy connector                |
+|            | [*upcoming*](https://github.com/grafctory/keep/issues/2)  | [GQL:2024] graph connector               |
+|            | [*upcoming*](https://github.com/grafctory/keep/issues/1)  | [SQL:2011] database connector            |
+|            | [*upcoming*](https://github.com/grafctory/keep/issues/31) | [SQL:2023/JSON] database connector       |
+|            | [@grafctory/keep-sparql]                                  | [SPARQL 1.1] repository connector        |
 
 [@grafctory/keep]: https://grafctory.github.io/keep/modules/_grafctory_keep.html
 
@@ -32,13 +33,15 @@ describe them:
 
 [@grafctory/keep-suite]: https://grafctory.github.io/keep/modules/_grafctory_keep-suite.html
 
+[@grafctory/keep-rest]: https://grafctory.github.io/keep/modules/_grafctory_keep-rest.html
+
 [@grafctory/keep-sparql]: https://grafctory.github.io/keep/modules/_grafctory_keep-sparql.html
 
-[@grafctory/keep-rest]: https://grafctory.github.io/keep/modules/_grafctory_keep-rest.html
+[GQL:2024]: https://www.iso.org/standard/76120.html
 
 [SQL:2011]: https://www.iso.org/standard/53681.html
 
-[GQL:2024]: https://www.iso.org/standard/76120.html
+[SQL:2023/JSON]: https://www.iso.org/standard/76584.html
 
 [SPARQL 1.1]: https://www.w3.org/TR/sparql11-overview/
 
