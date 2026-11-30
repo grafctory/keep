@@ -8,8 +8,12 @@
 - [Hosting notes](../design/hosting.md) - what a deployment costs and how stores share an instance
 - [Pass contract](../../keep-sparql/src/index.md) - the layers, the spine, the schema rule and the clause structure of
 	every pass, carried over unchanged from the SPARQL connector
-- [PostgreSQL JSON functions](https://www.postgresql.org/docs/current/functions-json.html) - `jsonb` extraction,
-	containment and construction
+- [SQL:2023 Foundation](https://www.iso.org/standard/76584.html) - ISO/IEC 9075-2:2023, where the SQL/JSON constructs
+	this connector is named after are defined, and the first place to look for one
+- [SQL/JSON guidance](https://www.iso.org/standard/78937.html) - ISO/IEC 19075-6:2021, the readable companion to
+	those constructs
+- [PostgreSQL JSON functions](https://www.postgresql.org/docs/current/functions-json.html) - the standard functions
+	as PostgreSQL implements them, beside its own operators
 - [PostgreSQL text search](https://www.postgresql.org/docs/current/textsearch.html) - `to_tsvector`, `to_tsquery` and
 	the configurations behind word-step matching
 - [PostgreSQL unaccent](https://www.postgresql.org/docs/current/unaccent.html) - accent folding, and the two-argument
@@ -18,10 +22,13 @@
 
 # Design Principles
 
-- **Feature set, not a single product**: this connector targets engines offering document storage with `jsonb`
-	operators, text search, window functions and expression indexes. PostgreSQL is the first of them, and any other
-	engine covering the same set is a candidate; portable SQL across engines that do not is the business of #1.
-- **Documents stay whole**: a resource is written and read back as a single `jsonb` row. Nothing is decomposed into
+- **SQL/JSON first, engine spellings second**: reach for the standard construct (`json_value`, `json_query`,
+	`json_table`, `json_exists`, the SQL/JSON path language) before an engine-specific operator, and treat the
+	PostgreSQL spelling as the fallback where the standard offers nothing. This is what separates the connector from
+	the relational one of #1, which speaks the relational core of the same language.
+- **PostgreSQL is the first target, not the only one**: it is where the connector is built and verified, and any
+	engine covering the same constructs is a candidate, cleared by a conformance run rather than by a datasheet.
+- **Documents stay whole**: a resource is written and read back as a single JSON row. Nothing is decomposed into
 	shadow columns, and nothing a shape change touches may require DDL.
 - **No DDL privilege**: the connector asks for a connection string and nothing else. It never creates indexes,
 	extensions or columns on its own, and every query it builds MUST answer correctly on an instance that has none

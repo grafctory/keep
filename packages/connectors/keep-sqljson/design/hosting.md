@@ -1,6 +1,6 @@
 ---
-title: JSONB Connector Hosting
-summary: What a @grafctory/keep-jsonb deployment costs to run, how stores share an instance and where it grows next
+title: SQL/JSON Connector Hosting
+summary: What a @grafctory/keep-sqljson deployment costs to run, how stores share an instance and where it grows
 description: |
   Hosting notes for the document-storage connector tracked as grafctory/keep#31: the monthly bill at the size it
   targets, what several stores on one instance share and give up, and the options a growing prototype has.

@@ -1,6 +1,6 @@
 ---
-title: JSONB Connector Implementation
-summary: What @grafctory/keep-jsonb carries over from the SPARQL connector, what it rewrites and what is unsettled
+title: SQL/JSON Connector Implementation
+summary: What @grafctory/keep-sqljson carries over from the SPARQL connector, what it rewrites and what is open
 description: |
   Implementation notes for the document-storage connector tracked as grafctory/keep#31: the layers that port as
   they stand, the encoder work that shrinks rather than moves, and the questions still to settle before coding.

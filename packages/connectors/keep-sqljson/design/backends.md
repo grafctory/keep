@@ -1,6 +1,6 @@
 ---
-title: JSONB Connector Backends
-summary: Which engines @grafctory/keep-jsonb runs on unchanged, which have to be checked, and what tests them
+title: SQL/JSON Connector Backends
+summary: Which engines @grafctory/keep-sqljson runs on unchanged, which have to be checked, and what tests them
 description: |
   Backend notes for the document-storage connector tracked as grafctory/keep#31: the engines that work as they
   stand, the ones a test run has to settle, and the in-process oracle the edit loop reaches for first.
@@ -8,12 +8,17 @@ description: |
 
 # Compatible Backends
 
-Anything running the PostgreSQL query engine works unchanged: Cloud SQL, RDS, Supabase, Neon, Timescale, Citus and a
-self-hosted instance, along with AlloyDB and Aurora, which replace the storage underneath rather than the engine.
+PostgreSQL is where the connector is built, costed and verified, so anything running that query engine works
+unchanged: Cloud SQL, RDS, Supabase, Neon, Timescale, Citus and a self-hosted instance, along with AlloyDB and
+Aurora, which replace the storage underneath rather than the engine but keep every construct the connector emits.
 
-Backends that only speak the wire protocol have to be checked. CockroachDB, YugabyteDB and Spanner's PostgreSQL
-dialect diverge precisely where the [reliances](index.md#what-the-connector-relies-on) are most demanding: GIN over
-`jsonb`, expression indexes, text search and logical decoding. Text search is the sharpest edge of the four. A
+Engines implementing SQL/JSON elsewhere are candidates rather than targets. Oracle, MySQL and SQL Server each cover
+part of the standard, so what any of them costs to support is a question a conformance run answers and these notes
+do not, which is the same answer every candidate below gets and for exactly the same reason.
+
+Backends that only speak the PostgreSQL wire protocol have to be checked too. CockroachDB, YugabyteDB and Spanner's
+PostgreSQL dialect diverge precisely where the [reliances](index.md#what-the-connector-relies-on) are most demanding:
+inverted indexes over JSON, expression indexes, text search and logical decoding. Text search is the sharpest edge. A
 word-step filter rests on `to_tsvector` and `to_tsquery`, its accent folding rests on `unaccent`, and a
 reimplementation of PostgreSQL has no way of supplying an extension written against the real engine, nor any
 obligation to tokenize a string the way the real one does, which a conformance run catches and a datasheet does not.

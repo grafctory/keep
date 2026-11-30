@@ -1,6 +1,6 @@
 ---
-title: JSONB Storage Layout
-summary: How @grafctory/keep-jsonb lays resources out in PostgreSQL and which layout decisions are still open
+title: SQL/JSON Storage Layout
+summary: How @grafctory/keep-sqljson lays resources out on its first target and which decisions are still open
 description: |
   Layout notes for the document-storage connector tracked as grafctory/keep#31: the table a store writes to, where
   references live, how localised text and nested resources are carried, and what the layout asks of the instance.
@@ -18,7 +18,9 @@ runtime while a table does not. Every decision below is settled by that rule bef
 
 # The Resource Table
 
-A store is one table, created once and never altered afterwards:
+A store is one table, created once and never altered afterwards. The statements through this document are spelled
+for PostgreSQL, the first target, so `jsonb` stands where the standard writes `json`, and the operators below have
+`json_value`, `json_query` and `json_exists` as their standard equivalents wherever an engine offers only those:
 
 ```sql
 create table if not exists resources (

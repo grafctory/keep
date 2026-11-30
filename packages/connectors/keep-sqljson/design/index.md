@@ -1,18 +1,23 @@
 ---
-title: JSONB Connector Design
-summary: Why @grafctory/keep-jsonb stores resources as documents and what that buys a deployment
+title: SQL/JSON Connector Design
+summary: Why @grafctory/keep-sqljson stores resources as documents and what that buys a deployment
 description: |
-  Design notes for the document-storage PostgreSQL connector tracked as grafctory/keep#31: where it sits beside the
-  relational connector, what it relies on, how it absorbs a shape change, and how it compares with a triplestore.
+  Design notes for the SQL/JSON document connector tracked as grafctory/keep#31: where it sits beside the relational
+  connector, what it relies on, how it absorbs a shape change, and how it compares with a triplestore.
 ---
 
 # Scope
 
-PostgreSQL. The connector speaks SQL and the PostgreSQL wire protocol, so Cloud SQL, AlloyDB and a self-hosted instance
-are the same target. Picking among them is a deployment decision taken later against cost, scale and operational
-preference, and whichever way that decision goes the connector itself stays exactly as it is.
+SQL/JSON:2023, the JSON half of the SQL standard, introduced by SQL:2016 and extended by SQL:2023 with the JSON
+data type. The connector emits that language, so what separates it from the relational connector of #1 is which
+half of one standard each speaks, rather than which product either one happens to talk to.
 
-A connector translates a retrieval template into a backend query. It does not evaluate one. PostgreSQL executes every
+PostgreSQL is the initial target, and the only one these notes cost, measure or verify against. It implements the
+standard functions alongside operators of its own, so Cloud SQL, AlloyDB and a self-hosted instance are the same
+target, and choosing among them is a deployment decision taken later. Any other engine covering the same constructs
+is a candidate, cleared by a conformance run as [backends](backends.md) describes.
+
+A connector translates a retrieval template into a backend query. It does not evaluate one. The engine executes every
 QEST construct itself, and it accepts a new shape without DDL and an unforeseen filter and sort combination without a
 predeclared index, which is the whole of what a connector needs from the engine underneath it.
 
@@ -32,7 +37,7 @@ change and a data migration, and never any rewriting of the application sitting 
 |                     | documents                    | tables, #1                                  |
 |---------------------|------------------------------|---------------------------------------------|
 | setup               | a connection string          | generated DDL, a migration per shape change |
-| engines             | PostgreSQL                   | PostgreSQL, MySQL, SQL Server               |
+| engines             | PostgreSQL, then SQL/JSON    | PostgreSQL, MySQL, SQL Server               |
 | resource read       | one row                      | a join per level and per multi-valued field |
 | faceted aggregation | wants the facet path indexed | reads one narrow column                     |
 | partial update      | rewrites the whole document  | touches one column                          |
@@ -66,15 +71,19 @@ correlated paths without one, which leaves it demand-driven index work like any 
 
 # What the Connector Relies On
 
-- **Storage**: a resource held whole as `jsonb`, written and read back in a single row
+- **Storage**: a resource held whole in one JSON column, written and read back in a single row
+- **Path extraction**: the SQL/JSON path language, through `json_value` and `json_query` or an engine's own operators
 - **Property paths**: self-joins on the reference key, to any depth the template asks for
-- **Transform pipes**: SQL functions over `jsonb` extractions, with no shadow columns to maintain
+- **Transform pipes**: SQL functions over extracted values, with no shadow columns to maintain
 - **Word-step search**: `to_tsvector` and `to_tsquery` for prefix matching, `unaccent` for accent folding where present
 - **Computed projections**: `GROUP BY`, which covers faceted retrieval without a second query engine
-- **Union-typed sort keys**: `jsonb_typeof` for the type rank the total ordering needs
-- **Ad-hoc indexing**: GIN and expression indexes, so no shape declares its indexes ahead of the queries it serves
+- **Union-typed sort keys**: a JSON type test, `jsonb_typeof` on PostgreSQL, for the rank the total ordering needs
+- **Ad-hoc indexing**: inverted and expression indexes, so no shape declares its indexes ahead of the queries it serves
 - **Transactions**: read-committed by default, serializable on request
 - **Mutation events**: logical decoding, available on managed offerings as well as self-hosted instances
+
+Text search and mutation events are the two that leave the standard behind, since SQL/JSON covers neither, and both
+are therefore settled per engine rather than once. The first target spells them `to_tsvector` and logical decoding.
 
 # Dynamic Shapes
 
