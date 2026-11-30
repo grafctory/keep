@@ -8,10 +8,10 @@
 - [Hosting notes](../design/hosting.md) - what a deployment costs and how stores share an instance
 - [Pass contract](../../keep-sparql/src/index.md) - the layers, the spine, the schema rule and the clause structure of
 	every pass, carried over unchanged from the SPARQL connector
-- [SQL:2023 Foundation](https://www.iso.org/standard/76584.html) - ISO/IEC 9075-2:2023, where the SQL/JSON constructs
-	this connector is named after are defined, and the first place to look for one
-- [SQL/JSON guidance](https://www.iso.org/standard/78937.html) - ISO/IEC 19075-6:2021, the readable companion to
-	those constructs
+- [SQL/JSON](https://www.iso.org/standard/78937.html) - ISO/IEC 19075-6:2021, the readable account of storing,
+	publishing and querying JSON and of the path language, and the first place to look for a construct
+- [SQL:2023 Foundation](https://www.iso.org/standard/76584.html) - ISO/IEC 9075-2:2023, where those constructs are
+	normatively defined, including the JSON type added by this edition
 - [PostgreSQL JSON functions](https://www.postgresql.org/docs/current/functions-json.html) - the standard functions
 	as PostgreSQL implements them, beside its own operators
 - [PostgreSQL text search](https://www.postgresql.org/docs/current/textsearch.html) - `to_tsvector`, `to_tsquery` and

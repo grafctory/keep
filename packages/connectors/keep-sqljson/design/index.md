@@ -8,9 +8,9 @@ description: |
 
 # Scope
 
-SQL/JSON:2023, the JSON half of the SQL standard, introduced by SQL:2016 and extended by SQL:2023 with the JSON
-data type. The connector emits that language, so what separates it from the relational connector of #1 is which
-half of one standard each speaks, rather than which product either one happens to talk to.
+SQL/JSON, the JSON half of the SQL standard, introduced by SQL:2016 and extended by SQL:2023 with the JSON data
+type. The connector emits that language, so what separates it from the relational connector of #1 is which half of
+one standard each speaks, rather than which product either one happens to talk to.
 
 PostgreSQL is the initial target, and the only one these notes cost, measure or verify against. It implements the
 standard functions alongside operators of its own, so Cloud SQL, AlloyDB and a self-hosted instance are the same
