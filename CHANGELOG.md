@@ -10,6 +10,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.16.0](https://github.com/grafctory/keep/compare/v0.15.0...HEAD)
 
+### Changed
+
+- **Breaking**: `@grafctory/keep-rest` rejects a network failure with a problem stating the status a gateway would
+  answer with, such as `502` for a refused connection or `504` for a timeout, rather than `0`. A service error with an
+  RFC 9457 body rejects with the problem the body describes, rather than carrying it as `report`
+
 ## [0.15.0](https://github.com/grafctory/keep/compare/v0.14.2...v0.15.0) - 2026-11-26
 
 ### Changed

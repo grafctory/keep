@@ -206,7 +206,7 @@ import type { Some } from "@grafctory/core/arrays";
 import type { Awaitable } from "@grafctory/core/async";
 import type { Tag } from "@grafctory/core/language";
 import type { TraceError } from "@grafctory/core/trace";
-import type { Problem } from "@grafctory/http/success";
+import type { Problem } from "@grafctory/http/reject";
 import { type Projection, Template } from "@grafctory/qest/model";
 import { type Reference, Resource } from "@grafctory/qest/state";
 import type { createManagingStore } from "./stores/managing.js";

@@ -323,6 +323,31 @@ describe("createRESTStore", () => {
 
 		});
 
+		it("should reject with Problem on network failure", async () => {
+
+			const fetcher: FetchMock = vi.fn(() => Promise.reject(new TypeError("fetch failed")));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await expect(store.lookup({
+				entry: `${base}/products/1`, shape, model: { id: {}, name: {} }
+			})).rejects.toMatchObject({ status: 502, detail: "fetch failed" });
+
+		});
+
+		it("should reject with the Problem the service describes", async () => {
+
+			const fetcher = mockFetcher(() => new Response(
+				JSON.stringify({ title: "Unavailable", detail: "maintenance" }),
+				{ status: 503, headers: { "Content-Type": "application/problem+json" } }
+			));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await expect(store.lookup({
+				entry: `${base}/products/1`, shape, model: { id: {}, name: {} }
+			})).rejects.toMatchObject({ status: 503, title: "Unavailable", detail: "maintenance" });
+
+		});
+
 		it("should reject with Problem on malformed JSON response", async () => {
 
 			const fetcher = mockFetcher(() => new Response("not json {{{", {

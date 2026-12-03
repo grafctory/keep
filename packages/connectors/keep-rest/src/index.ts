@@ -99,7 +99,8 @@ import type { Tag } from "@grafctory/core/language";
 import { getIRIBase, resolve } from "@grafctory/core/resource";
 import { immutable } from "@grafctory/core/values";
 import { Conflict, createFetch, NotFound } from "@grafctory/http";
-import { type Problem, success } from "@grafctory/http/success";
+import { type Problem, reject } from "@grafctory/http/reject";
+import { resolve as resolveFailures } from "@grafctory/http/resolve";
 import { transport } from "@grafctory/http/transport";
 import type { Store, StoreScope } from "@grafctory/keep";
 import { createManagingStore } from "@grafctory/keep/managing";
@@ -158,7 +159,7 @@ export function createRESTStore({
 
 } = {}): Store {
 
-	const remote = createFetch(success(), transport(fetch));
+	const remote = createFetch(reject(), resolveFailures(), transport(fetch));
 
 
 	function retrieve(entry: string, model: Template, opts: Optional<StoreScope>) {
