@@ -10,6 +10,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased](https://github.com/grafctory/keep/compare/v0.16.0...HEAD)
 
+### Security
+
+- Upgrade the cross-spawn development dependency to 7.1.2, fixing GHSA-ghv9-86vm-4v8m in the test tooling; published
+  packages are not affected
+
 ## [0.16.0](https://github.com/grafctory/keep/compare/v0.15.0...v0.16.0) - 2026-12-03
 
 ### Changed
