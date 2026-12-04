@@ -20,7 +20,7 @@ import { id, multiple, required, resource } from "@grafctory/blue/resource";
 import { string } from "@grafctory/blue/string";
 import type { Resource } from "@grafctory/qest/state";
 import { describe, expect, it, vi } from "vitest";
-import type { Store, StoreClient, StoreObserver } from "../index.js";
+import type { Store, StoreClient, StoreObserver, StoreScope } from "../index.js";
 import { createManagingStore } from "./managing.js";
 
 
@@ -70,7 +70,10 @@ function stubStore(overrides: Partial<StoreClient> = {}): StoreClient {
 // wraps `inner` with a non-transactional executor applying each task directly, as a backend with no transaction
 // primitive would supply
 
-function manage(inner: StoreClient = stubStore(), management: Partial<Store> = {}): Store {
+function manage(
+	inner: StoreClient = stubStore(),
+	management: Partial<Parameters<typeof createManagingStore>[0]> = {}
+): Store {
 	return createManagingStore({
 		execute: task => Promise.resolve().then(() => task(inner)),
 		...management
@@ -86,7 +89,7 @@ describe("createManagingStore", () => {
 			const inner = stubStore();
 			const store = manage(inner);
 			await store.lookup({ entry, shape, model: fullModel });
-			expect(inner.lookup).toHaveBeenCalledWith({ entry, shape, model: fullModel }, undefined);
+			expect(inner.lookup).toHaveBeenCalledWith({ entry, shape, model: fullModel }, {});
 		});
 
 		it("should forward each mutation to the inner store", async () => {
@@ -102,6 +105,53 @@ describe("createManagingStore", () => {
 			expect(inner.delete).toHaveBeenCalledTimes(1);
 			expect(inner.insert).toHaveBeenCalledTimes(1);
 			expect(inner.remove).toHaveBeenCalledTimes(1);
+		});
+
+	});
+
+	describe("store default scope", () => {
+
+		const scope: StoreScope = { depth: 1, limit: 50 };
+
+		it("should fill in the scope of an unscoped lookup", async () => {
+			const inner = stubStore();
+			const store = manage(inner, { scope });
+			await store.lookup({ entry, shape, model: fullModel });
+			expect(inner.lookup).toHaveBeenCalledWith({ entry, shape, model: fullModel }, { depth: 1, limit: 50 });
+		});
+
+		it("should let the caller override the default member by member", async () => {
+			const inner = stubStore();
+			const store = manage(inner, { scope });
+			await store.lookup({ entry, shape, model: fullModel }, { limit: 10, locale: ["en"] });
+			expect(inner.lookup).toHaveBeenCalledWith(
+				{ entry, shape, model: fullModel },
+				{ depth: 1, limit: 10, locale: ["en"] }
+			);
+		});
+
+		it("should fill in a member the caller states as undefined", async () => {
+			const inner = stubStore();
+			const store = manage(inner, { scope });
+			await store.lookup({ entry, shape, model: fullModel }, { limit: undefined });
+			expect(inner.lookup).toHaveBeenCalledWith({ entry, shape, model: fullModel }, { depth: 1, limit: 50 });
+		});
+
+		it("should fill in the scope of a lookup made inside execute", async () => {
+			const inner = stubStore();
+			const store = manage(inner, { scope });
+			await store.execute(client => client.lookup({ entry, shape, model: fullModel }));
+			expect(inner.lookup).toHaveBeenCalledWith({ entry, shape, model: fullModel }, { depth: 1, limit: 50 });
+		});
+
+		it("should fill in from the outside in when stacked", async () => {
+			const inner = stubStore();
+			const store = manage(manage(inner, { scope: { depth: 0, limit: 0, locale: ["it"] } }), { scope });
+			await store.lookup({ entry, shape, model: fullModel });
+			expect(inner.lookup).toHaveBeenCalledWith(
+				{ entry, shape, model: fullModel },
+				{ depth: 1, limit: 50, locale: ["it"] }
+			);
 		});
 
 	});

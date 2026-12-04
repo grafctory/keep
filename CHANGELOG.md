@@ -10,6 +10,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.17.0](https://github.com/grafctory/keep/compare/v0.16.0...HEAD)
 
+### Added
+
+- Every store factory, connectors included, takes a default `scope` that fills in the retrieval bounds a lookup
+  leaves out, so a deployment states wide bounds once where the store is built; a lookup may still state its own
+
+### Changed
+
+- **Breaking**: A lookup stating no retrieval scope is closed and admits bare links only, refusing nested resources,
+  collections and aggregate transforms; `Infinity` opts into unbounded nesting or pages
+- **Breaking**: A `limit` of `0` refuses collections rather than leaving them unbounded
+- **Breaking**: `StoreScope.plain` is replaced by `stats`, which admits aggregate transforms when `true`, and the
+  `StoreScope` members are read-only
+
 ### Security
 
 - Upgrade the cross-spawn development dependency to 7.1.2, fixing GHSA-ghv9-86vm-4v8m in the test tooling; published

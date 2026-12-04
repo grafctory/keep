@@ -51,8 +51,12 @@ Network, storage, and other processing errors reject with a structured `Problem`
 
 ## Retrieving Resources
 
+A lookup is closed by default. With no retrieval scope, it returns only the values a resource holds singly and the
+links it holds. A scope opens the rest up to the bounds it states. `depth` admits linked resources, `limit` admits
+collections and `stats` admits aggregate transforms such as `count` or `sum` over a collection.
+
 ```typescript
-// single resource retrieval
+// single resource retrieval, expanding the linked vendor one level deep
 
 const product = await store.lookup({
 	entry: "http://example.com/products/1",
@@ -65,7 +69,7 @@ const product = await store.lookup({
 			name: {}
 		}
 	}
-});
+}, { depth: 1 });
 
 // collection retrieval with filtering, ordering, and pagination
 
@@ -84,7 +88,7 @@ const catalogue = await store.lookup({
 			"#": 25               // limit
 		}
 	}
-});
+}, { depth: 1, limit: 100 });
 
 // virtual retrieval: the entry needn't be stored and its collections are
 // read off every resource their range describes, not off stored links
@@ -99,8 +103,21 @@ const listing = await store.lookup({
 			name: {}
 		}
 	}
-});
+}, { depth: 1, limit: 100 });
 ```
+
+Every store factory also takes a default `scope`, which fills in the bounds a lookup leaves out. A service that trusts
+its callers can state wide bounds once, where the store is built, as here with a
+[@grafctory/keep-sparql](https://github.com/grafctory/keep/tree/main/packages/connectors/keep-sparql) store:
+
+```typescript
+const store = createSPARQLStore(repository, { scope: { stats: true, depth: Infinity, limit: Infinity } });
+```
+
+> [!CAUTION]
+> The default scope is a fallback, not a ceiling. A bound a lookup states replaces the default, even when it is wider.
+> A service taking the scope from an untrusted client must cap it before calling the store. Grant such a client no
+> more than the service is prepared to serve, and never an `Infinity` bound on any member of the scope.
 
 ## Creating and Updating Resources
 
@@ -220,10 +237,12 @@ function createMyStore(): Store {
 ```
 
 Pass `trusted: true` to `createValidatingStore` when the backend is trusted to deliver shape-conforming data, so
-`lookup` responses skip the redundant validation pass. The `execute` option of `createManagingStore` is required: it runs
-every standalone call and the entire `execute` task body within the backend's transaction primitive, and MUST call the
-task with a store client dedicated to that transaction. A non-transactional backend supplies an `execute` applying the
-task directly to the client, and documents that a failing task does not roll back. `close` defaults to a no-op.
+`lookup` responses skip the redundant validation pass. Pass a `scope` to set the default retrieval scope of the store.
+A connector factory takes a `scope` option of its own and hands it on here. The `execute` option of
+`createManagingStore` is required. It runs every standalone call and the entire `execute` task body within the
+backend's transaction primitive, and MUST call the task with a store client dedicated to that transaction. A
+non-transactional backend supplies an `execute` applying the task directly to the client, and documents that a failing
+task does not roll back. `close` is optional, and defaults to a no-op for a backend holding nothing to release.
 
 All errors reach the caller as promise rejections through the unified store error channel: `RangeError` for malformed
 entries, `TraceError` for shape validation failures, `Problem` for network, storage, or other processing failures.
@@ -245,7 +264,9 @@ import { describe } from "vitest";
 
 describe("my-store", () => testStore({
 
-	open: () => createMyStore(), // open a store with schema but no data
+	// open a store with schema but no data, and a default scope open to every retrieval
+
+	open: () => createMyStore({ scope: { stats: true, depth: Infinity, limit: Infinity } }),
 
 	contains: entry => { /* true if the resource has any stored data */ },
 	includes: (probe, shape) => { /* true if every fact described by `probe` is present */ },

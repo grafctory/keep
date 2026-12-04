@@ -74,7 +74,7 @@
  */
 
 import { assert } from "@grafctory/core";
-import type { Store, StoreClient } from "@grafctory/keep";
+import type { Store, StoreClient, StoreScope } from "@grafctory/keep";
 import { createBatchingStore } from "@grafctory/keep/batching";
 import { createManagingStore } from "@grafctory/keep/managing";
 import { createValidatingStore } from "@grafctory/keep/validating";
@@ -94,32 +94,6 @@ import { select } from "./select/index.js";
 const logger = log(import.meta.url);
 
 /**
- * The caps a {@link createSPARQLStore | SPARQL store} declares on how it queries its repository.
- *
- * Both are non-negative integers, and `0` lifts the cap it is set on.
- */
-export type SPARQLStoreOptions = {
-
-	/**
-	 * The most entries one query binds through its `values` block, so no query outgrows what the backend accepts
-	 * however many requests a round accumulates: a larger accumulation reaches the repository as several queries.
-	 *
-	 * @defaultValue `500`, measured on the backends the package is verified against
-	 */
-	readonly batch?: number;
-
-	/**
-	 * The most queries in flight at once, so a backend with a connection limit, or one charging per concurrent query,
-	 * is never asked for more than the cap declares, whatever a round accumulates.
-	 *
-	 * @defaultValue `8`
-	 */
-	readonly burst?: number;
-
-};
-
-
-/**
  * The default {@link SPARQLStoreOptions.batch | batch} cap.
  */
 const Batch = 500;
@@ -129,11 +103,42 @@ const Batch = 500;
  */
 const Burst = 8;
 
+
 /**
- * Checks whether a value is an admissible cap: a non-negative integer.
+ * The options of a {@link createSPARQLStore | SPARQL store}, setting its default retrieval scope and the caps on how
+ * it queries its repository, so it never asks a backend for more than the backend accepts.
+ *
+ * Both caps are non-negative integers, and `0` lifts the cap it is set on.
  */
-function isCap(value: number): boolean {
-	return Number.isInteger(value) && value >= 0;
+export type SPARQLStoreOptions = {
+
+	/**
+	 * The {@link StoreScope | retrieval scope} that fills in the members a {@link Store.lookup lookup} scope leaves
+	 * out, one by one, before the `model` of the lookup is checked against its bounds.
+	 *
+	 * It is a fallback, not a ceiling. A bound the lookup states wins even when it is wider, so a service taking the
+	 * scope from an untrusted client must cap it before calling the store, as this option never will.
+	 *
+	 * @defaultValue `{}`, leaving every lookup within the closed default bounds
+	 */
+	readonly scope?: StoreScope
+
+	/**
+	 * The most entries one query binds through its `values` block, so no query outgrows what the backend accepts
+	 * however many requests a round accumulates: a larger accumulation reaches the repository as several queries.
+	 *
+	 * @defaultValue `500`, measured on the backends the package is verified against
+	 */
+	readonly batch?: number
+
+	/**
+	 * The most queries in flight at once, so a backend with a connection limit, or one charging per concurrent query,
+	 * is never asked for more than the cap declares, whatever a round accumulates.
+	 *
+	 * @defaultValue `8`
+	 */
+	readonly burst?: number
+
 }
 
 
@@ -164,7 +169,7 @@ function isCap(value: number): boolean {
  * > silently missing from a retrieved result, whatever tool loaded the graph into the repository.
  *
  * @param repository - The repository for SPARQL query, update, and transaction execution
- * @param options - The caps on how the store queries the repository
+ * @param options - The default retrieval scope, and the caps on how the store queries the repository
  *
  * @returns An immutable {@link Store}
  *
@@ -172,13 +177,15 @@ function isCap(value: number): boolean {
  */
 export function createSPARQLStore(repository: Repository, {
 
+	scope = {},
+
 	batch = Batch,
 	burst = Burst
 
 }: SPARQLStoreOptions = {}): Store {
 
-	const $batch = assert(batch, isCap, `illegal batch cap <${batch}>`);
-	const $burst = assert(burst, isCap, `illegal burst cap <${burst}>`);
+	const $batch = assert(batch, isCap, `invalid batch cap <${batch}>`);
+	const $burst = assert(burst, isCap, `invalid burst cap <${burst}>`);
 
 	const buffering = createBufferingRepository(
 		createLoggingRepository(repository, message => logger.debug`${message}`)
@@ -215,10 +222,19 @@ export function createSPARQLStore(repository: Repository, {
 
 		}), {
 
-			trusted: true
+			trusted: true,
+			scope
 
 		});
 
 	}
 
+}
+
+
+/**
+ * Checks whether a value is an admissible cap: a non-negative integer.
+ */
+function isCap(value: number): boolean {
+	return Number.isInteger(value) && value >= 0;
 }

@@ -22,7 +22,7 @@ import type { Lazy } from "@grafctory/core";
 import type { Template } from "@grafctory/qest/model";
 import type { Reference } from "@grafctory/qest/state";
 import { describe, expect, it, vi } from "vitest";
-import type { Store, StoreClient, StoreObserver } from "../index.js";
+import type { Store, StoreClient, StoreObserver, StoreScope } from "../index.js";
 import { createCachingStore } from "./caching.js";
 
 
@@ -101,10 +101,10 @@ describe("createCachingStore", () => {
 
 			calls,
 
-			lookup(request) {
+			lookup(request, scope) {
 				calls.push("lookup");
 				// a found resource, cacheable unlike absence; ;(cast) test mock: the payload shape is irrelevant here
-				return overrides.lookup?.(request) ?? Promise.resolve({} as Match<typeof request.shape, typeof request.model>);
+				return overrides.lookup?.(request, scope) ?? Promise.resolve({} as Match<typeof request.shape, typeof request.model>);
 			},
 
 			create(request) {
@@ -535,10 +535,9 @@ describe("createCachingStore", () => {
 
 		});
 
-		it("should share cache for omitted and unbounded (zero) limit", async () => {
+		it("should share cache for omitted and closed (zero) limit", async () => {
 
-			// an omitted limit and limit zero are both unbounded — neither injects a `#` bound — so they
-			// resolve to the same content and collapse to a single cache entry
+			// an omitted limit and limit zero both refuse every collection, so they share one cache entry
 
 			const mock = MockStore();
 			const store = createCachingStore(mock);
@@ -550,19 +549,28 @@ describe("createCachingStore", () => {
 
 		});
 
+		it("should cache independently for closed and unbounded (Infinity) limit", async () => {
+
+			const mock = MockStore();
+			const store = createCachingStore(mock);
+
+			await store.lookup({ entry: "/x", shape, model: {} });
+			await store.lookup({ entry: "/x", shape, model: {} }, { limit: Infinity });
+
+			expect(mock.calls).toEqual(["lookup", "lookup"]);
+
+		});
+
 	});
 
 
 	describe("retrieval scope keying", () => {
 
-		// the scope plain and depth only accept or reject a model (they never alter a successful payload), so they
+		// the scope stats and depth only accept or reject a model (they never alter a successful payload), so they
 		// are excluded from the cache key; retrievals differing only in these members collapse to the same cache entry
 
-		const excluded: ReadonlyArray<readonly [string, { readonly plain?: boolean; readonly depth?: number }, {
-			readonly plain?: boolean;
-			readonly depth?: number
-		}]> = [
-			["plain", { plain: true }, { plain: false }],
+		const excluded: ReadonlyArray<readonly [string, StoreScope, StoreScope]> = [
+			["stats", { stats: true }, { stats: false }],
 			["depth", { depth: 0 }, { depth: 5 }]
 		];
 
@@ -575,6 +583,65 @@ describe("createCachingStore", () => {
 			await store.lookup({ entry: "/x", shape, model: {} }, second);
 
 			expect(mock.calls).toEqual(["lookup"]);
+
+		});
+
+	});
+
+
+	describe("store default scope", () => {
+
+		// ;(cast) test mock: the payload is irrelevant, only the scope the wrapped store receives is checked
+
+		function spy() {
+			return vi.fn((_request: unknown, _scope?: StoreScope) => Promise.resolve({} as never));
+		}
+
+		it("should share a cache entry between an unscoped lookup and one stating the default bounds", async () => {
+
+			const mock = MockStore();
+			const store = createCachingStore(mock, { scope: { locale: ["en"], limit: 50 } });
+
+			await store.lookup({ entry: "/x", shape, model: {} });
+			await store.lookup({ entry: "/x", shape, model: {} }, { locale: ["en"], limit: 50 });
+
+			expect(mock.calls).toEqual(["lookup"]);
+
+		});
+
+		it("should let the caller override the default member by member", async () => {
+
+			const mock = MockStore();
+			const store = createCachingStore(mock, { scope: { locale: ["en"], limit: 50 } });
+
+			await store.lookup({ entry: "/x", shape, model: {} });
+			await store.lookup({ entry: "/x", shape, model: {} }, { limit: 100 });
+
+			expect(mock.calls).toEqual(["lookup", "lookup"]);
+
+		});
+
+		it("should forward the scope as filled in to the wrapped store", async () => {
+
+			const lookup = spy();
+			const store = createCachingStore(MockStore({ lookup }), { scope: { depth: 1, limit: 50 } });
+
+			await store.lookup({ entry: "/x", shape, model: {} }, { locale: ["en"] });
+
+			expect(lookup.mock.calls[0]?.[1]).toEqual({ locale: ["en"], depth: 1, limit: 50 });
+
+		});
+
+		it("should fill in from the outside in when stacked", async () => {
+
+			const lookup = spy();
+
+			const inner = createCachingStore(MockStore({ lookup }), { scope: { depth: 0, limit: 0, locale: ["it"] } });
+			const outer = createCachingStore(inner, { scope: { depth: 2, limit: 10 } });
+
+			await outer.lookup({ entry: "/x", shape, model: {} });
+
+			expect(lookup.mock.calls[0]?.[1]).toEqual({ depth: 2, limit: 10, locale: ["it"] });
 
 		});
 

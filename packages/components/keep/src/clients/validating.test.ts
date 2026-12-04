@@ -20,7 +20,7 @@ import { id, multiple, optional, required, resource } from "@grafctory/blue/reso
 import { string } from "@grafctory/blue/string";
 import { TraceError } from "@grafctory/core/trace";
 import { describe, expect, it, vi } from "vitest";
-import type { Store, StoreClient } from "../index.js";
+import type { Store, StoreClient, StoreScope } from "../index.js";
 import { createManagingStore } from "../stores/managing.js";
 import { createValidatingStore } from "./validating.js";
 
@@ -39,6 +39,9 @@ describe("createValidatingStore", () => {
 
 	const Target = resource({ name: required(string()) });
 	const nested = resource({ items: multiple(reference(Target)) });
+	const linked = resource({ name: required(string()), target: optional(reference(Target)) });
+
+	const open: StoreScope = { stats: true, depth: Infinity, limit: Infinity };
 
 	const Captive = resource({ id: id(), label: required(string()) });
 	const captor = resource({ child: optional(reference(Captive), { captive: true }) });
@@ -105,7 +108,7 @@ describe("createValidatingStore", () => {
 		});
 
 		it("should reject with TraceError on collection model that doesn't match the shape", async () => {
-			const store = createValidatingStore(stubStore());
+			const store = createValidatingStore(stubStore(), { scope: open });
 			await expect(store.lookup({
 				entry, shape: nested, model: { items: { name: 42 } } as never
 			})).rejects.toBeInstanceOf(TraceError);
@@ -255,14 +258,14 @@ describe("createValidatingStore", () => {
 
 		it("should accept a collection conforming to the collected shape", async () => {
 			const inner = stubStore({ lookup: retrieveStub(() => ({ items: [{ name: "x" }] })) });
-			const store = createValidatingStore(inner);
+			const store = createValidatingStore(inner, { scope: open });
 			await expect(store.lookup({ entry, shape: nested, model: { items: { name: {} } } }))
 				.resolves.toEqual({ items: [{ name: "x" }] });
 		});
 
 		it("should reject a collection with an item not matching the collected shape", async () => {
 			const inner = stubStore({ lookup: retrieveStub(() => ({ items: [{ name: 42 }] })) });
-			const store = createValidatingStore(inner);
+			const store = createValidatingStore(inner, { scope: open });
 			await expect(store.lookup({ entry, shape: nested, model: { items: { name: {} } } }))
 				.rejects.toBeInstanceOf(TraceError);
 		});
@@ -291,6 +294,202 @@ describe("createValidatingStore", () => {
 			const store = createValidatingStore(inner, { trusted: true });
 			const result = await store.lookup({ entry, shape, model: fullModel });
 			expect(Object.isFrozen(result)).toBeTruthy();
+		});
+
+	});
+
+	// the scope bounds hold the input model whatever the response, so the cases pin them with trusted: true
+	describe("retrieval scope", () => {
+
+		describe("closed by default", () => {
+
+			it("should admit single values and bare links on an unscoped lookup", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: linked, model: { name: {}, target: {} }
+				})).resolves.toBeDefined();
+			});
+
+			it("should refuse a nested template on an unscoped lookup", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: linked, model: { target: { name: {} } }
+				})).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should refuse a collection on an unscoped lookup", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: {} }
+				})).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should refuse aggregate transforms when stats is left out", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { "total=count:": {} } }
+				}, { depth: Infinity, limit: Infinity })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should admit transforms on single values when stats is left out", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { "label=upper:name": {} } }
+				}, { depth: Infinity, limit: Infinity })).resolves.toBeDefined();
+			});
+
+		});
+
+		describe("bounds", () => {
+
+			// a two-link chain, reaching the name of a target through an intermediate linked resource
+
+			const chained = resource({ link: optional(reference(linked)) });
+
+			it("should admit aggregate transforms when stats is true", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { "total=count:": {} } }
+				}, open)).resolves.toBeDefined();
+			});
+
+			it("should refuse a nested template when depth is zero", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { name: {} } }
+				}, { depth: 0, limit: Infinity })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should admit a bare-reference collection when depth is zero", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: {} }
+				}, { depth: 0, limit: Infinity })).resolves.toBeDefined();
+			});
+
+			it("should refuse a template traversing more links than a positive depth", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: chained, model: { link: { target: { name: {} } } }
+				}, { depth: 1 })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should admit a template traversing as many links as a positive depth", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: chained, model: { link: { target: { name: {} } } }
+				}, { depth: 2 })).resolves.toBeDefined();
+			});
+
+			it("should admit a traversal of any length when depth is Infinity", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: chained, model: { link: { target: { name: {} } } }
+				}, { depth: Infinity })).resolves.toBeDefined();
+			});
+
+			it("should refuse a collection when limit is zero", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: {} }
+				}, { depth: Infinity, limit: 0 })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should refuse a pagination constraint exceeding the limit", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { "#": 101 } }
+				}, { limit: 100 })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should inject the limit as a default pagination bound into the forwarded model", async () => {
+				const inner = stubStore();
+				const store = createValidatingStore(inner, { trusted: true });
+				await store.lookup({ entry, shape: nested, model: { items: { name: {} } } }, { depth: 1, limit: 50 });
+				expect(inner.lookup).toHaveBeenCalledWith(
+					{ entry, shape: nested, model: { items: { name: {}, "#": 50 } } },
+					{ depth: 1, limit: 50 }
+				);
+			});
+
+			it("should leave the forwarded model unpaged when limit is Infinity", async () => {
+				const inner = stubStore();
+				const store = createValidatingStore(inner, { trusted: true });
+				await store.lookup({ entry, shape: nested, model: { items: { name: {} } } }, open);
+				expect(inner.lookup).toHaveBeenCalledWith(
+					{ entry, shape: nested, model: { items: { name: {} } } },
+					open
+				);
+			});
+
+		});
+
+		describe("store default", () => {
+
+			it("should admit nested templates and collections on an unscoped lookup", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true, scope: open });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { name: {} } }
+				})).resolves.toBeDefined();
+			});
+
+			it("should hold the lookup to a narrower bound it states", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true, scope: open });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { name: {}, "#": 11 } }
+				}, { limit: 10 })).rejects.toBeInstanceOf(TraceError);
+			});
+
+			it("should fill in a member the lookup states as undefined", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true, scope: open });
+				await expect(store.lookup({
+					entry, shape: nested, model: { items: { name: {} } }
+				}, { depth: undefined, limit: undefined })).resolves.toBeDefined();
+			});
+
+			it("should let the caller widen past the default", async () => {
+				const store = createValidatingStore(stubStore(), { trusted: true, scope: { depth: 0 } });
+				await expect(store.lookup({
+					entry, shape: linked, model: { target: { name: {} } }
+				}, { depth: 1 })).resolves.toBeDefined();
+			});
+
+			it("should forward the scope as filled in to the wrapped store", async () => {
+				const inner = stubStore();
+				const store = createValidatingStore(inner, { trusted: true, scope: { depth: 1, limit: 50 } });
+				await store.lookup({ entry, shape: nested, model: { items: { name: {} } } }, { locale: ["en"] });
+				expect(inner.lookup).toHaveBeenCalledWith(
+					{ entry, shape: nested, model: { items: { name: {}, "#": 50 } } },
+					{ locale: ["en"], depth: 1, limit: 50 }
+				);
+			});
+
+		});
+
+	});
+
+	// Captive expansion depth: create/update/insert always validate state at depth 0, rejecting inline captive
+	// batches until cascading captive writes are supported (https://github.com/grafctory/keep/issues/4).
+	describe("captive expansion depth cap", () => {
+
+		it("should reject an inline captive batch on create (always capped at depth 0)", async () => {
+			const store = createValidatingStore(stubStore());
+			await expect(store.create({ entry: catalogue, shape: captors, model: { items: {} }, state: captiveBatch }))
+				.rejects.toBeInstanceOf(TraceError);
+		});
+
+		it("should reject an inline captive batch on update (always capped at depth 0)", async () => {
+			const store = createValidatingStore(stubStore());
+			await expect(store.update({ entry, shape: captor, state: captiveBatch }))
+				.rejects.toBeInstanceOf(TraceError);
+		});
+
+		it("should reject an inline captive batch on insert (always capped at depth 0)", async () => {
+			const inner = stubStore();
+			const store = createValidatingStore(inner);
+			await expect(store.insert({ entry, shape: captor, state: captiveBatch }))
+				.rejects.toBeInstanceOf(TraceError);
+			expect(inner.insert).not.toHaveBeenCalled();
 		});
 
 	});
@@ -332,77 +531,6 @@ describe("createValidatingStore", () => {
 			})).rejects.toBeInstanceOf(RangeError);
 
 			expect(inner.create).not.toHaveBeenCalled();
-		});
-
-	});
-
-	// Query safety caps: the retrieval scope plain/depth/limit are forwarded into the model template validation,
-	// restricting query complexity for untrusted clients. Enforced on the input model, independently
-	// of response re-validation, so the cases pin them with trusted: true.
-	describe("query safety caps", () => {
-
-		it("should reject a model carrying aggregate transforms when plain is true", async () => {
-			const store = createValidatingStore(stubStore(), { trusted: true });
-			await expect(store.lookup({
-				entry, shape: nested, model: { items: { "total=count:": {} } }
-			}, { plain: true })).rejects.toBeInstanceOf(TraceError);
-		});
-
-		it("should reject a nested model when depth is zero", async () => {
-			const store = createValidatingStore(stubStore(), { trusted: true });
-			await expect(store.lookup({
-				entry, shape: nested, model: { items: { name: {} } }
-			}, { depth: 0 })).rejects.toBeInstanceOf(TraceError);
-		});
-
-		it("should accept a bare-reference model when depth is zero (references admitted, nesting rejected)", async () => {
-			const store = createValidatingStore(stubStore(), { trusted: true });
-			await expect(store.lookup({
-				entry, shape: nested, model: { items: {} }
-			}, { depth: 0 })).resolves.toBeDefined();
-		});
-
-		it("should reject a model whose pagination constraint exceeds the limit", async () => {
-			const store = createValidatingStore(stubStore(), { trusted: true });
-			await expect(store.lookup({
-				entry, shape: nested, model: { items: { "#": 101 } }
-			}, { limit: 100 })).rejects.toBeInstanceOf(TraceError);
-		});
-
-		it("should inject the limit as a default pagination bound into the forwarded model", async () => {
-			const inner = stubStore();
-			const store = createValidatingStore(inner, { trusted: true });
-			await store.lookup({ entry, shape: nested, model: { items: { name: {} } } }, { limit: 50 });
-			expect(inner.lookup).toHaveBeenCalledWith(
-				{ entry, shape: nested, model: { items: { name: {}, "#": 50 } } },
-				{ limit: 50 }
-			);
-		});
-
-	});
-
-	// Captive expansion depth: create/update/insert always validate state at depth 0, rejecting inline captive
-	// batches until cascading captive writes are supported (https://github.com/grafctory/keep/issues/4).
-	describe("captive expansion depth cap", () => {
-
-		it("should reject an inline captive batch on create (always capped at depth 0)", async () => {
-			const store = createValidatingStore(stubStore());
-			await expect(store.create({ entry: catalogue, shape: captors, model: { items: {} }, state: captiveBatch }))
-				.rejects.toBeInstanceOf(TraceError);
-		});
-
-		it("should reject an inline captive batch on update (always capped at depth 0)", async () => {
-			const store = createValidatingStore(stubStore());
-			await expect(store.update({ entry, shape: captor, state: captiveBatch }))
-				.rejects.toBeInstanceOf(TraceError);
-		});
-
-		it("should reject an inline captive batch on insert (always capped at depth 0)", async () => {
-			const inner = stubStore();
-			const store = createValidatingStore(inner);
-			await expect(store.insert({ entry, shape: captor, state: captiveBatch }))
-				.rejects.toBeInstanceOf(TraceError);
-			expect(inner.insert).not.toHaveBeenCalled();
 		});
 
 	});

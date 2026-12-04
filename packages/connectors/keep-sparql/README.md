@@ -72,6 +72,15 @@ than a larger query, as it does over a slow link to a remote backend serving few
 const store = createSPARQLStore(createOxiRepository(), { batch: 200, burst: 4 });
 ```
 
+The [retrieval scope](https://grafctory.github.io/keep/types/_grafctory_keep.index.StoreScope.html) is closed by default,
+so a lookup stating none retrieves no linked resources and no collections. Pass a `scope` option to set wider bounds
+for every lookup. The default is a fallback, not a ceiling, so each lookup may still state wider or narrower bounds
+of its own. Cap any bounds taken from an untrusted client before passing them to the store:
+
+```typescript
+const store = createSPARQLStore(createOxiRepository(), { scope: { depth: 2, limit: 100 } });
+```
+
 ## Implementing a Connector
 
 A backend connector is a [@grafctory/wire-sparql](https://github.com/grafctory/wire/tree/main/packages/wire-sparql)

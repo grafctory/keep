@@ -163,7 +163,7 @@ describe("createRESTStore", () => {
 			const item = { id: `${base}/products/1`, name: "Widget" };
 
 			const fetcher = mockFetcher(() => jsonResponse({ items: [item] }));
-			const store = createRESTStore({ fetch: fetcher });
+			const store = createRESTStore({ scope: { depth: 1, limit: Infinity }, fetch: fetcher });
 
 			const result = await store.lookup({
 				entry: catalogue,
@@ -172,6 +172,39 @@ describe("createRESTStore", () => {
 			});
 
 			expect(result).toEqual({ items: [item] });
+
+		});
+
+		describe("retrieval scope", () => {
+
+			const catalogue = `${base}/products/`;
+			const model = { items: { name: {} } };
+
+			it("should refuse a collection on an unscoped lookup before any request", async () => {
+
+				const fetcher = mockFetcher(() => jsonResponse({ items: [] }));
+				const store = createRESTStore({ fetch: fetcher });
+
+				await expect(store.lookup({ entry: catalogue, shape: Catalogue, model }))
+					.rejects.toBeInstanceOf(TraceError);
+
+				expect(fetcher).not.toHaveBeenCalled();
+
+			});
+
+			it("should send the template held to the page size of the default scope", async () => {
+
+				const fetcher = mockFetcher(() => jsonResponse({ items: [] }));
+				const store = createRESTStore({ scope: { depth: 1, limit: 10 }, fetch: fetcher });
+
+				await store.lookup({ entry: catalogue, shape: Catalogue, model });
+
+				const [url] = fetcher.mock.calls[0];
+				const query = String(url).split("?")[1];
+
+				expect(JSON.parse(decodeBase64(query))).toEqual({ items: { name: {}, "#": 10 } });
+
+			});
 
 		});
 

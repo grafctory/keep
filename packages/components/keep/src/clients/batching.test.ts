@@ -22,6 +22,7 @@ import type { Lazy } from "@grafctory/core";
 import type { Query, Slot, Template } from "@grafctory/qest/model";
 import type { Reference } from "@grafctory/qest/state";
 import { describe, expect, it, vi } from "vitest";
+import type { StoreScope } from "../index.js";
 import { createBroker, mint } from "./batching.core.js";
 import {
 	type Broker,
@@ -50,7 +51,7 @@ describe("createBatchingStore", () => {
 	// resolves a fixed instance, and `modify` resolves to the target entry. `detected`, `detailed`, and
 	// `modified` capture what reached each handler so tests can assert the conditional routing.
 
-	function batchedStore(present: readonly Reference[] = [], limit: Limits = {}) {
+	function batchedStore(present: readonly Reference[] = [], limit: Limits = {}, scope: StoreScope = {}) {
 
 		const detected: Reference[] = [];
 		const detailed: Detail[] = [];
@@ -77,7 +78,7 @@ describe("createBatchingStore", () => {
 					d.resolve(d.request.entry);
 				});
 			}
-		}, { limit });
+		}, { limit, scope });
 
 		return { store, detected, detailed, modified, instance };
 
@@ -159,6 +160,26 @@ describe("createBatchingStore", () => {
 			await store.lookup({ entry, shape, model: {} }, { locale: ["en", "und"] });
 
 			expect(detailed[0].locale).toEqual(["en", "und"]);
+
+		});
+
+		it("fills in the locale of an unscoped lookup from the store default scope", async () => {
+
+			const { store, detailed } = batchedStore([entry], {}, { locale: ["it"] });
+
+			await store.lookup({ entry, shape, model: {} });
+
+			expect(detailed[0].locale).toEqual(["it"]);
+
+		});
+
+		it("lets the lookup locale override the store default scope", async () => {
+
+			const { store, detailed } = batchedStore([entry], {}, { locale: ["it"] });
+
+			await store.lookup({ entry, shape, model: {} }, { locale: ["en"] });
+
+			expect(detailed[0].locale).toEqual(["en"]);
 
 		});
 

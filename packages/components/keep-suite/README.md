@@ -41,7 +41,9 @@ import { describe } from "vitest";
 
 describe("my-connector", () => testStore({
 
-	open: () => createMyStore(), // create a store instance with schema but no data
+	// create a store instance with schema but no data, and a default scope open to every retrieval
+
+	open: () => createMyStore({ scope: { stats: true, depth: Infinity, limit: Infinity } }),
 
 	contains: id => myExists(id), // check if a resource exists at all
 	includes: (resource, shape) => myIncludes(resource, shape), // check if all facts of a resource are present
@@ -54,6 +56,11 @@ describe("my-connector", () => testStore({
 
 }));
 ```
+
+> [!IMPORTANT]
+> The suite looks resources up with no retrieval scope of its own, asking for linked resources, whole collections and
+> aggregates alike. A [@grafctory/keep](https://github.com/grafctory/keep) store is closed by default, so the `open`
+> callback MUST build the store with a default `scope` open to all of them, as in the example above.
 
 The suite registers sub-suites for retrieval, create, update, delete, insert, remove, transactions, mutation events, and
 lifecycle. See the [API reference](https://grafctory.github.io/keep/modules/_grafctory_keep-suite.html) for the full list.

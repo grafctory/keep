@@ -94,7 +94,7 @@ const product = await store.lookup({
 		price: {},
 		vendor: { id: {}, name: {} }
 	}
-});
+}, { depth: 1 }); // expand the linked vendor, as a lookup is closed by default
 ```
 
 # Support

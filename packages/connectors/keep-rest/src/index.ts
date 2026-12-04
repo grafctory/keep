@@ -78,12 +78,14 @@
  * > {@link !RangeError RangeError} on every method.
  *
  * Inputs are validated against the shape before the network call: `model` on {@link Store.lookup lookup} and
- * {@link Store.create create}, `state` on every mutation carrying one. The query-complexity bounds of the
- * {@link StoreScope | retrieval scope} are also enforced locally, so a rejected template never reaches the service.
- * Because the remote endpoint is untrusted by default, {@link Store.lookup lookup} responses are also validated
- * against the shape narrowed by the caller's `model`. Failures reject with a
- * {@link @grafctory/core!TraceError | TraceError} carrying `"invalid model"`, `"invalid state"`, or
- * `"invalid response"`, per the unified {@link Store} error channel.
+ * {@link Store.create create}, `state` on every mutation carrying one. Because the remote endpoint is untrusted by
+ * default, {@link Store.lookup lookup} responses are also validated against the shape narrowed by the caller's
+ * `model`. Failures reject with a {@link @grafctory/core!TraceError | TraceError} carrying `"invalid model"`,
+ * `"invalid state"`, or `"invalid response"`, per the unified {@link Store} error channel.
+ *
+ * The bounds of the {@link StoreScope | retrieval scope} are enforced locally as well, so a rejected template never
+ * reaches the service. The scope is closed by default, and the `scope` option of {@link createRESTStore} sets wider
+ * default bounds. A lookup may still state wider or narrower bounds of its own, as the default is no ceiling.
  *
  * @see {@link https://www.rfc-editor.org/rfc/rfc3986 RFC 3986 — URI Generic Syntax}
  * @see {@link https://www.rfc-editor.org/rfc/rfc7240 RFC 7240 — Prefer Header for HTTP}
@@ -125,13 +127,14 @@ import { decodeResource, encodeResource } from "@grafctory/qest/state";
  * > **Mutation Events** — Limited to mutations issued through this store; mutations from other clients sharing the
  * > remote service are not observed.
  *
- * @param options - Optional proxy options
+ * @param options - Optional proxy options, and the default retrieval scope
  *
  * @returns An immutable {@link Store} proxying the remote REST service
  */
 export function createRESTStore({
 
 	trusted = false,
+	scope = {},
 
 	fetch = globalThis.fetch
 
@@ -147,6 +150,17 @@ export function createRESTStore({
 	 * @defaultValue `false`, treating the remote endpoint as untrusted
 	 */
 	readonly trusted?: boolean
+
+	/**
+	 * The {@link StoreScope | retrieval scope} that fills in the members a {@link Store.lookup lookup} scope leaves
+	 * out, one by one, before the template is checked locally against its bounds and sent to the service.
+	 *
+	 * It is a fallback rather than a ceiling, so it never caps the bounds a lookup states for itself. The service
+	 * enforces its own bounds as well, so a wide default here admits no more than the service is prepared to serve.
+	 *
+	 * @defaultValue `{}`, leaving every lookup within the closed default bounds
+	 */
+	readonly scope?: StoreScope
 
 	/**
 	 * {@link !fetch fetch}-compatible transport used for every HTTP request.
@@ -189,7 +203,7 @@ export function createRESTStore({
 			}) as never).catch(e => {
 
 				throw immutable<Problem>({
-					detail: `malformed JSON in response to GET <${entry}>: ${isError(e) ? e.message : String(e)}`
+					detail: `malformed JSON in response to GET <${entry}> <${isError(e) ? e.message : String(e)}>`
 				});
 
 			});
@@ -340,8 +354,7 @@ export function createRESTStore({
 
 			}).catch(e => {
 
-				return isProblem(e, NotFound) ? entry : Promise.reject(e); // unconditional remove — 404 is a silent
-																		   // no-op
+				return isProblem(e, NotFound) ? entry : Promise.reject(e); // unconditional remove: 404 is a no-op
 
 			});
 
@@ -349,7 +362,8 @@ export function createRESTStore({
 
 	}), {
 
-		trusted
+		trusted,
+		scope
 
 	});
 

@@ -54,6 +54,16 @@ Pass a `fetch`-compatible transport as the `fetch` option to route requests thro
 one adding authentication headers. Pass `trusted: true` to skip validation of retrieval responses, but only when the
 remote service is trusted to deliver shape-conforming data.
 
+Lookups are checked locally against their
+[retrieval scope](https://grafctory.github.io/keep/types/_grafctory_keep.index.StoreScope.html) before any request is
+sent. The scope is closed by default, so a lookup stating none retrieves no linked resources and no collections. Pass a
+`scope` option to set wider default bounds. The default is a fallback, not a ceiling, so each lookup may still state
+wider or narrower bounds of its own. Cap any bounds taken from an untrusted client before passing them to the store:
+
+```typescript
+const store = createRESTStore({ scope: { depth: 2, limit: 100 } });
+```
+
 # Support
 
 - open an [issue](https://github.com/grafctory/keep/issues) to report a problem or to suggest a new feature

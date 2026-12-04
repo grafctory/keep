@@ -32,6 +32,7 @@ import { TraceError } from "@grafctory/core/trace";
 import { immutable } from "@grafctory/core/values";
 import type { Template } from "@grafctory/qest/model";
 import { isReference, type Reference, type Resource } from "@grafctory/qest/state";
+import { fill } from "../index.core.js";
 import type { Store, StoreClient, StoreScope } from "../index.js";
 
 
@@ -43,8 +44,8 @@ import type { Store, StoreClient, StoreScope } from "../index.js";
  * - `entry` must be an absolute IRI with no query string and no fragment; otherwise the request is rejected with a
  *   {@link !RangeError RangeError}
  * - `model` is validated as a {@link @grafctory/blue!validate | template} for {@link StoreClient.lookup lookup},
- *   within the query-complexity bounds (`plain`, `depth`, `limit`) of the caller's
- *   {@link StoreScope | retrieval scope}, and as a collection slice for {@link StoreClient.create create}
+ *   within the bounds of the caller's {@link StoreScope | retrieval scope}, and as a collection slice for
+ *   {@link StoreClient.create create}, which no retrieval bound applies to as it retrieves nothing
  * - `state.id`, if present, must be nested under `entry` for {@link StoreClient.create create}, and equal to `entry`
  *   for {@link StoreClient.update update} and {@link StoreClient.insert insert}; otherwise the request is rejected
  *   with a {@link !RangeError RangeError}
@@ -57,17 +58,22 @@ import type { Store, StoreClient, StoreScope } from "../index.js";
  * deliver non-conforming data, such as a remote REST endpoint. Local stores that compute results themselves can pass
  * `trusted: true` to skip the redundant check.
  *
+ * The `scope` option fills in the members a {@link StoreClient.lookup lookup} scope leaves out. A deployment that
+ * trusts its callers states wide bounds there once, and the wrapped store receives each lookup scope as filled in.
+ * The option is a fallback rather than a ceiling, so it never caps the bounds a lookup states for itself.
+ *
  * Validation failures surface as {@link @grafctory/core!TraceError | TraceError} or {@link !RangeError RangeError}
  * rejections, in line with the unified {@link Store} error channel.
  *
  * @param store - Inner StoreClient receiving the validated requests
- * @param options - Optional validation options
+ * @param options - Optional validation options, and the default retrieval scope
  *
  * @returns An immutable {@link StoreClient} wrapping `store` with input validation
  */
 export function createValidatingStore(store: StoreClient, {
 
-	trusted = false
+	trusted = false,
+	scope = {}
 
 }: {
 
@@ -79,11 +85,24 @@ export function createValidatingStore(store: StoreClient, {
 	 */
 	readonly trusted?: boolean
 
+	/**
+	 * The {@link StoreScope | retrieval scope} that fills in the members a {@link StoreClient.lookup lookup} scope
+	 * leaves out, one by one, before the `model` of the lookup is checked against its bounds.
+	 *
+	 * It is a fallback, not a ceiling. A bound the lookup states wins even when it is wider, so a service taking the
+	 * scope from an untrusted client must cap it before calling the store, as this option never will.
+	 *
+	 * @defaultValue `{}`, leaving every lookup within the closed default bounds
+	 */
+	readonly scope?: StoreScope
+
 } = {}): StoreClient {
 
 	return immutable({
 
 		async lookup({ virtual, entry, shape, model }, opts) {
+
+			const $scope = fill(opts, scope);
 
 			return store.lookup({
 
@@ -92,9 +111,9 @@ export function createValidatingStore(store: StoreClient, {
 				entry: assertEntry(entry),
 				shape,
 
-				model: assertModel(model, shape, opts)
+				model: assertModel(model, shape, $scope)
 
-			}, opts).then(result => {
+			}, $scope).then(result => {
 
 				// ;(cast) blue types the validated copy by its own `Delivery` inference rather than by the `Match`
 				// the store states; the copy is returned, rather than the raw response, as it carries the verdict
@@ -112,10 +131,9 @@ export function createValidatingStore(store: StoreClient, {
 
 			const $entry = assertEntry(entry);
 
-			const $model = validate<typeof model>(model, { shape, model: true })({
-				value: value => value,
-				trace: trace => { throw new TraceError("invalid model", trace ?? []); }
-			});
+			// the slice names a collection without retrieving it, so no retrieval bound applies
+
+			const $model = assertModel(model, shape, { stats: true, depth: Infinity, limit: Infinity });
 
 			// the new resource is validated against the shape the collecting property ranges over, and a stated
 			// identifier is held to the collection it is created through
@@ -124,7 +142,7 @@ export function createValidatingStore(store: StoreClient, {
 			const { id }: Resource = state;
 
 			const $state: typeof state = id === undefined || isReference(id) && isNestedIRI($entry, id) ? state
-				: error(new RangeError(`state id <${String(id)}> not nested under entry <${entry}>`));
+				: error(new RangeError(`unexpected state id <${String(id)}> outside entry <${entry}>`));
 
 			// the validator hands back the state itself where it passes, so the typed input is relayed as it
 			// stands once the check has run, the blueprint being resolved at runtime rather than typed
@@ -218,9 +236,11 @@ export function createValidatingStore(store: StoreClient, {
 
 	}
 
-	function assertModel<T extends Template>(model: T, shape: Lazy<ResourceShape>, opts: StoreScope = {}): T {
+	function assertModel<T extends Template>(model: T, shape: Lazy<ResourceShape>, {
+		stats, depth, limit
+	}: StoreScope): T {
 
-		return validate<T>(model, { ...opts, shape, model: true })({
+		return validate<T>(model, { shape, model: true, stats, depth, limit })({
 			value: value => value,
 			trace: trace => { throw new TraceError("invalid model", trace ?? []); }
 		});

@@ -31,7 +31,8 @@ import { immutable } from "@grafctory/core/values";
 
 import type { Reference } from "@grafctory/qest/state";
 
-import type { Store, StoreClient, StoreObserver } from "../index.js";
+import { fill } from "../index.core.js";
+import type { Store, StoreClient, StoreObserver, StoreScope } from "../index.js";
 
 
 /**
@@ -70,9 +71,9 @@ import type { Store, StoreClient, StoreObserver } from "../index.js";
  *     `graph.execute` for a SPARQL connector) responsible for atomic commit and rollback. A backend with no
  *     transaction primitive supplies a wrapper applying the task directly to its StoreClient, and declares on its
  *     factory that a failing task neither rolls back nor isolates its mutations. The option MUST call each task it
- *     receives with a `scope` StoreClient dedicated to that call, so per-call state, such as a freshly bound graph
- *     buffer, never leaks across concurrent invocations; every data call within the transaction is routed through
- *     `scope`. Calls made by a user task inside {@link Store.execute execute} do not open further transactions: they
+ *     receives with a StoreClient dedicated to that call, so per-call state, such as a freshly bound graph buffer,
+ *     never leaks across concurrent invocations; every data call within the transaction is routed through that
+ *     client. Calls made by a user task inside {@link Store.execute execute} do not open further transactions: they
  *     share the outer one. The option MUST convert synchronous throws from the task into promise rejections, to
  *     preserve the unified Store error channel: lookups are routed through it with no additional guard
  * @param management.observe - Backend registration for storage-level events, such as mutations made by other clients
@@ -81,6 +82,11 @@ import type { Store, StoreClient, StoreObserver } from "../index.js";
  *     for an unfiltered registration, so the option never has to handle bare references or single-pass iterables.
  *     Absent by default
  * @param management.close - Exposed as is on the returned store. Defaults to a resolved no-op
+ * @param management.scope - The {@link StoreScope | retrieval scope} that fills in the members a
+ *     {@link Store.lookup lookup} scope leaves out, one by one, inside and outside {@link Store.execute execute}
+ *     alike. It is a fallback rather than a ceiling, so it never caps the bounds a lookup states for itself. The
+ *     connector's StoreClient receives each lookup scope as filled in. Defaults to `{}`, which leaves every
+ *     lookup within the closed default bounds a {@link StoreScope} declares for each of its members
  *
  * @returns An immutable {@link Store} serving data calls through the supplied `management` opts
  */
@@ -89,7 +95,9 @@ export function createManagingStore({
 	observe,
 	execute,
 
-	close = () => Promise.resolve()
+	close = () => Promise.resolve(),
+
+	scope = {}
 
 }: {
 
@@ -98,18 +106,20 @@ export function createManagingStore({
 
 	readonly close?: Store["close"]
 
+	readonly scope?: StoreScope
+
 }): Store {
 
 	const observers = new Map<symbol, {
 
-		readonly observer: StoreObserver,
+		readonly observer: StoreObserver
 		readonly resources: Optional<readonly Reference[]>
 
 	}>();
 
 	return immutable({
 
-		lookup: (request, opts) => execute(store => store.lookup(request, opts)),
+		lookup: (request, opts) => execute(store => store.lookup(request, fill(opts, scope))),
 
 		create: request => notify(({ mutated }) => execute(store => store.create(request).then(mutated))),
 		update: request => notify(({ mutated }) => execute(store => store.update(request).then(mutated))),
@@ -121,8 +131,8 @@ export function createManagingStore({
 
 		observe(observer, resources) {
 
-			// normalise upfront: the filter is drawn from once, so a single-pass iterable is safely
-			// shared between the local registration and the delegate
+			// the filter is drawn from once, so a single-pass iterable is safely shared between the local
+			// registration and the delegate
 
 			const filter = resources === undefined ? undefined : some(resources);
 
@@ -149,7 +159,7 @@ export function createManagingStore({
 
 			return notify(({ mutated, deleted }) => execute(store => task(immutable({
 
-				lookup: (request, opts) => store.lookup(request, opts),
+				lookup: (request, opts) => store.lookup(request, fill(opts, scope)),
 
 				create: request => store.create(request).then(mutated),
 				update: request => store.update(request).then(mutated),
@@ -169,8 +179,8 @@ export function createManagingStore({
 
 	async function notify<V>(task: (notify: {
 
-		mutated: <R extends Optional<Reference>>(entry: R) => R,
-		deleted: <R extends Optional<Reference>>(entry: R) => R
+		readonly mutated: <R extends Optional<Reference>>(entry: R) => R
+		readonly deleted: <R extends Optional<Reference>>(entry: R) => R
 
 	}) => Awaitable<V>): Promise<V> {
 
@@ -198,8 +208,8 @@ export function createManagingStore({
 
 				mutations.forEach((exists, id) => {
 
-					// `resources` is `undefined` for an unfiltered registration (fires for every mutation)
-					// and an array (possibly empty) for a filtered one
+					// `resources` is `undefined` for an unfiltered registration, firing for every mutation, and
+					// an array, possibly empty, for a filtered one
 
 					if ( resources === undefined || resources.some(r => isNestedIRI(r, id)) ) { event[id] = exists; }
 

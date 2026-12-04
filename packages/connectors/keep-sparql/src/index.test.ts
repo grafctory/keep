@@ -35,7 +35,9 @@ import { some, type Some } from "@grafctory/core/arrays";
 import { xsd } from "@grafctory/core/datatype";
 import type { Tag } from "@grafctory/core/language";
 import { createNamespace } from "@grafctory/core/resource";
+import { TraceError } from "@grafctory/core/trace";
 import { immutable } from "@grafctory/core/values";
+import type { StoreScope } from "@grafctory/keep";
 import { createSPARQLStore } from "@grafctory/keep-sparql";
 import type { StoreTestScope } from "@grafctory/keep-suite";
 import { testStore } from "@grafctory/keep-suite";
@@ -965,6 +967,10 @@ function testSPARQLStore(factory: () => Repository, {
 
 	let repository: Repository;
 
+	// the suite and the storage tests look resources up with no scope of their own, so stores open wide by default
+
+	const wide: StoreScope = { stats: true, depth: Infinity, limit: Infinity };
+
 	// skolemise blank-node anchors to concrete IRIs before insertion: critical to stay aligned with the store's insert
 	// encoder, which mints embedded sub-resources as IRIs, so seeded and store-written data stay indistinguishable
 
@@ -980,7 +986,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 		open() {
 
-			return createSPARQLStore(repository = factory());
+			return createSPARQLStore(repository = factory(), { scope: wide });
 
 		},
 
@@ -1087,6 +1093,28 @@ function testSPARQLStore(factory: () => Repository, {
 		it("should accept a lifted cap", async () => {
 
 			expect(() => createSPARQLStore(factory(), { batch: 0, burst: 0 })).not.toThrow();
+
+		});
+
+		it("should hold an unscoped lookup to the closed default scope", async () => {
+
+			await expect(createSPARQLStore(factory()).lookup({
+				entry: `${base}vendors/`,
+				shape: Vendors,
+				model: { members: { name: {} } }
+			})).rejects.toThrow(TraceError);
+
+		});
+
+		it("should admit nested templates and collections on unscoped lookups with a wide default scope", async () => {
+
+			// a rejection fails the test: the payload depends on what a shared backend repository holds
+
+			await createSPARQLStore(factory(), { scope: wide }).lookup({
+				entry: `${base}vendors/`,
+				shape: Vendors,
+				model: { members: { name: {} } }
+			});
 
 		});
 
@@ -1223,7 +1251,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 				it("should read a single-valued embedded resource", async () => {
 
-					expect(await createSPARQLStore(await seed(skolemize(graph))).lookup({
+					expect(await createSPARQLStore(await seed(skolemize(graph)), { scope: wide }).lookup({
 						entry: portfolio,
 						shape: Portfolio,
 						model: { cadence: { strategic: {} } }
@@ -1233,7 +1261,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 				it("should read multi-valued embedded resources", async () => {
 
-					const limits = (await createSPARQLStore(await seed(skolemize(graph))).lookup({
+					const limits = (await createSPARQLStore(await seed(skolemize(graph)), { scope: wide }).lookup({
 						entry: portfolio,
 						shape: Portfolio,
 						model: { limits: { limit: {}, label: { "*": {} }, state: { id: {} } } }
@@ -1249,7 +1277,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 				it("should read embedded resources of collection members", async () => {
 
-					expect(await createSPARQLStore(await seed(skolemize(graph))).lookup({
+					expect(await createSPARQLStore(await seed(skolemize(graph)), { scope: wide }).lookup({
 						entry: portfolios,
 						shape: Portfolios,
 						model: { members: { id: {}, cadence: { strategic: {} } } }
@@ -1263,7 +1291,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 				it("should reject a single-valued embedded resource", async () => {
 
-					await expect(createSPARQLStore(await seed(graph)).lookup({
+					await expect(createSPARQLStore(await seed(graph), { scope: wide }).lookup({
 						entry: portfolio,
 						shape: Portfolio,
 						model: { cadence: { strategic: {} } }
@@ -1273,7 +1301,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 				it("should reject multi-valued embedded resources", async () => {
 
-					await expect(createSPARQLStore(await seed(graph)).lookup({
+					await expect(createSPARQLStore(await seed(graph), { scope: wide }).lookup({
 						entry: portfolio,
 						shape: Portfolio,
 						model: { limits: { limit: {} } }

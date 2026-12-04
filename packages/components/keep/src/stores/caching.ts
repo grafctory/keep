@@ -28,7 +28,8 @@ import { isArray, isObject, type Optional } from "@grafctory/core";
 import type { Tag } from "@grafctory/core/language";
 import { immutable } from "@grafctory/core/values";
 import type { Reference } from "@grafctory/qest/state";
-import type { Store } from "../index.js";
+import { fill } from "../index.core.js";
+import type { Store, StoreScope } from "../index.js";
 
 
 /**
@@ -56,8 +57,13 @@ import type { Store } from "../index.js";
  *
  * > [!IMPORTANT]
  * > The scope `limit` is part of the cache key, because it caps the page size of each collection and so changes the
- * > returned payload. An omitted and a `0` limit share a single cached result. The scope `plain` and `depth` are not
- * > part of the key: they only accept or reject a model, and never alter a successful payload.
+ * > returned payload. An omitted and a `0` limit are both closed and share a single cached result, while an
+ * > `Infinity` limit has its own. The scope `stats` and `depth` are not part of the key. They only accept or reject
+ * > a model, and never alter a successful payload, so lookups differing only in them share a cached result.
+ *
+ * The `scope` option fills in the members a {@link Store.lookup lookup} scope leaves out before the key is built. A
+ * lookup stating no scope thus shares a cached result with one stating the default bounds explicitly. The wrapped
+ * store receives each lookup scope as filled in, so the cached result matches what the lookup would have retrieved.
  *
  * The cache offers three observable guarantees:
  *
@@ -80,7 +86,7 @@ import type { Store } from "../index.js";
  * > **Mutation Events** — Inherited from the wrapped {@link Store}.
  *
  * @param store - The delegate store to cache
- * @param options - Cache configuration options
+ * @param options - Cache configuration options, and the default retrieval scope
  *
  * @returns An immutable store with caching behaviour
  *
@@ -94,7 +100,8 @@ export function createCachingStore(store: Store, {
 
 	size = 0,
 	ttl = 0,
-	match = () => true
+	match = () => true,
+	scope = {}
 
 }: {
 
@@ -105,7 +112,7 @@ export function createCachingStore(store: Store, {
 	 *
 	 * @defaultValue 0 (unlimited)
 	 */
-	readonly size?: number;
+	readonly size?: number
 
 	/**
 	 * Maximum record age in milliseconds.
@@ -116,7 +123,7 @@ export function createCachingStore(store: Store, {
 	 *
 	 * @defaultValue 0 (no expiration)
 	 */
-	readonly ttl?: number;
+	readonly ttl?: number
 
 	/**
 	 * Predicate deciding which cached records an invalidation event discards.
@@ -132,7 +139,16 @@ export function createCachingStore(store: Store, {
 	 *
 	 * @defaultValue `() => true` (every mutation clears the cache)
 	 */
-	readonly match?: (entry: Reference, cache: Reference) => boolean;
+	readonly match?: (entry: Reference, cache: Reference) => boolean
+
+	/**
+	 * The {@link StoreScope | retrieval scope} that fills in the members a {@link Store.lookup lookup} scope leaves
+	 * out, one by one, before the lookup is matched against the records already cached. It is a fallback rather
+	 * than a ceiling, so it never caps the bounds a lookup states for itself, even when they are wider.
+	 *
+	 * @defaultValue `{}`, leaving every lookup within the closed default bounds
+	 */
+	readonly scope?: StoreScope
 
 } = {}): Store {
 
@@ -141,9 +157,9 @@ export function createCachingStore(store: Store, {
 
 	const cache = new Map<string, {
 
-		readonly entry: Reference;			// mutated-resource identifier, used by `match` during invalidation
-		readonly value: Promise<unknown>;	// memoised retrieval promise (type erased to share across generics)
-		readonly created: number;			// insertion timestamp (ms) used for TTL expiration
+		readonly entry: Reference			// mutated-resource identifier, used by `match` during invalidation
+		readonly value: Promise<unknown>	// memoised retrieval promise (type erased to share across generics)
+		readonly created: number			// insertion timestamp (ms) used for TTL expiration
 
 	}>();
 
@@ -171,7 +187,11 @@ export function createCachingStore(store: Store, {
 
 		lookup({ virtual, entry, shape, model }, opts) {
 
-			return memoise(entry, model, { ...opts, virtual }, () => store.lookup({ virtual, entry, shape, model }, opts));
+			const $scope = fill(opts, scope);
+
+			return memoise(entry, model, { ...$scope, virtual }, () =>
+				store.lookup({ virtual, entry, shape, model }, $scope)
+			);
 
 		},
 
@@ -251,7 +271,7 @@ export function createCachingStore(store: Store, {
 	 * @param model - Retrieval model, canonicalised so that equivalent models in different orderings share a key
 	 * @param vary  - Request and retrieval scope members whose values vary the returned payload, folded into the key:
 	 *   `locale` order-significantly (an omitted or empty list collapsing to a single key), `limit` because it caps
-	 *   each collection's `#` pagination bound (an omitted or `0` unbounded value collapsing to a single key) and
+	 *   each collection's `#` pagination bound (an omitted or `0` closed value collapsing to a single key) and
 	 *   `virtual` because it derives collections by class rather than by links (omitted and `false` collapsing to one)
 	 * @param miss  - Fetcher invoked on cache miss, on TTL expiration, or while the entry has an in-flight write
 	 *
@@ -260,7 +280,7 @@ export function createCachingStore(store: Store, {
 	function memoise<V>(
 		entry: Reference,
 		model: unknown,
-		vary: { readonly locale?: readonly Tag[]; readonly limit?: number; readonly virtual?: boolean } = {},
+		vary: { readonly locale?: readonly Tag[], readonly limit?: number, readonly virtual?: boolean } = {},
 		miss: () => Promise<Optional<V>>
 	): Promise<Optional<V>> {
 
@@ -279,7 +299,7 @@ export function createCachingStore(store: Store, {
 			// differing only in ordering share a key. The locale segment is serialised verbatim (order preserved,
 			// since the priority list is order-significant) with omitted and empty lists collapsing to `[]`. The
 			// limit segment is keyed because it caps each collection's `#` and so changes the payload, with omitted
-			// and `0` (both unbounded) collapsing to `0`. The virtual segment is keyed because it derives collections
+			// and `0` (both closed) collapsing to `0`. The virtual segment is keyed because it derives collections
 			// by class rather than by stored links, with omitted and `false` collapsing to `false`. `\x00` is safe
 			// as a separator: IRIs cannot contain it and JSON always escapes it inside string payloads.
 
@@ -291,9 +311,8 @@ export function createCachingStore(store: Store, {
 
 			if ( cached && !expired(cached.created) ) {
 
-				// hit: re-insert to move the entry to the tail of the Map's iteration order (the LRU position),
-				// and return the memoised promise; ;(cast) the type-erased `Promise<unknown>` storage lets records
-				// with different payload types share one Map
+				// the record is re-inserted to move it to the most-recently-used end of the Map's iteration order;
+				// ;(cast) the type-erased `Promise<unknown>` storage lets records of any payload type share one Map
 
 				cache.delete(key);
 				cache.set(key, cached);
@@ -302,10 +321,8 @@ export function createCachingStore(store: Store, {
 
 			} else {
 
-				// miss (or TTL-expired): drop any stale record, run the fetcher, and memoise the pending promise
-				// under the same key so concurrent callers share the in-flight request; an absent resource or a
-				// failure evicts its own record once settled, so neither a missing resource nor a transient error
-				// is retained
+				// the pending promise is memoised so concurrent callers share the in-flight request, and evicted once
+				// settled to an absent resource or a failure, so neither a missing resource nor an error is retained
 
 				if ( cached ) {
 					cache.delete(key);
@@ -471,8 +488,7 @@ export function createCachingStore(store: Store, {
 
 		}
 
-		// LRU sweep: when over the size bound, take the head slice of Map keys (insertion order = LRU first)
-		// and drop them: `cache.size - size` is the exact overflow, so no loop condition needs re-checking
+		// Map keys iterate in insertion order, so the head slice holds the least-recently-used records
 
 		if ( size > 0 && cache.size > size ) {
 

@@ -53,7 +53,8 @@ import type { Tag } from "@grafctory/core/language";
 import { immutable } from "@grafctory/core/values";
 import type { Query, Slot, Template } from "@grafctory/qest/model";
 import type { Reference, Resource, Value } from "@grafctory/qest/state";
-import type { StoreClient } from "../index.js";
+import { fill } from "../index.core.js";
+import type { StoreClient, StoreScope } from "../index.js";
 import { createBroker, mint } from "./batching.core.js";
 
 
@@ -64,7 +65,7 @@ export type Request =
 	| Detect
 	| Detail
 	| Select
-	| Modify;
+	| Modify
 
 /**
  * Result of running a {@link Request}, narrowed by request variant:
@@ -82,7 +83,7 @@ export type Response<R extends Request> =
 		: R extends Detail<infer T, infer S> ? Match<S, T>
 			: R extends Modify ? Reference
 				: R extends Detect ? boolean // ;( keep it last: structurally the most general (entry only)
-					: never;
+					: never
 
 
 /**
@@ -92,9 +93,9 @@ export type Response<R extends Request> =
  */
 export type Detect = {
 
-	readonly entry: Reference;
+	readonly entry: Reference
 
-};
+}
 
 /**
  * Resource retrieval request.
@@ -119,15 +120,15 @@ export type Detail<
 	 *
 	 * @defaultValue `false` (held as it stands)
 	 */
-	readonly virtual?: boolean;
+	readonly virtual?: boolean
 
-	readonly entry: Reference;
-	readonly shape: S;
-	readonly model: T;
+	readonly entry: Reference
+	readonly shape: S
+	readonly model: T
 
-	readonly locale: readonly Tag[];
+	readonly locale: readonly Tag[]
 
-};
+}
 
 /**
  * Collection retrieval request.
@@ -148,16 +149,16 @@ export type Select<T extends Query<Slot> = Query<Slot>> = {
 	 *
 	 * @defaultValue `false` (held as it stands)
 	 */
-	readonly virtual?: boolean;
+	readonly virtual?: boolean
 
-	readonly entry: Reference;
-	readonly shape: Lazy<ResourceShape>;
-	readonly field: Property;
-	readonly query: T;
+	readonly entry: Reference
+	readonly shape: Lazy<ResourceShape>
+	readonly field: Property
+	readonly query: T
 
-	readonly locale: readonly Tag[];
+	readonly locale: readonly Tag[]
 
-};
+}
 
 /**
  * Resource mutation request.
@@ -169,18 +170,18 @@ export type Select<T extends Query<Slot> = Query<Slot>> = {
  */
 export type Modify = {
 
-	readonly entry: Reference;
-	readonly shape: Lazy<ResourceShape>;
-	readonly state?: Resource;
+	readonly entry: Reference
+	readonly shape: Lazy<ResourceShape>
+	readonly state?: Resource
 
 	readonly link?: {
 
-		readonly property: Property;
-		readonly item: Reference;
+		readonly property: Property
+		readonly item: Reference
 
-	};
+	}
 
-};
+}
 
 
 /**
@@ -217,33 +218,33 @@ export type Limits = {
 	/**
 	 * The most {@link Detect} requests one handler call receives; a larger accumulation runs as several batches.
 	 */
-	readonly detect?: number;
+	readonly detect?: number
 
 	/**
 	 * The most {@link Detail} requests one handler call receives. A larger accumulation of one plan runs as several
 	 * batches of that plan, so the cap bounds the entries a backend query has to read at once.
 	 */
-	readonly detail?: number;
+	readonly detail?: number
 
 	/**
 	 * The most {@link Select} requests one handler call receives. A larger accumulation of one plan runs as several
 	 * batches of that plan, so the cap bounds the owners a backend query has to read at once.
 	 */
-	readonly select?: number;
+	readonly select?: number
 
 	/**
 	 * The most {@link Modify} requests one handler call receives. A larger accumulation runs as several batches,
 	 * which may run concurrently, so submission order holds only within each batch.
 	 */
-	readonly modify?: number;
+	readonly modify?: number
 
 	/**
 	 * The most handler calls in flight at once, counted across all request types. A call beyond the cap starts as
 	 * soon as one in flight settles, so a backend with a connection limit is never asked for more.
 	 */
-	readonly burst?: number;
+	readonly burst?: number
 
-};
+}
 
 /**
  * A queued request paired with its promise-resolution hooks.
@@ -257,13 +258,13 @@ export type Limits = {
  */
 export type Deferred<R extends Request> = {
 
-	readonly request: R;
+	readonly request: R
 
-	resolve(value: Response<R>): void;
+	resolve(value: Response<R>): void
 
-	reject(error: unknown): void;
+	reject(error: unknown): void
 
-};
+}
 
 
 /**
@@ -283,7 +284,7 @@ export type Broker = {
 	 * @returns A promise resolving to `true` when the request's entry exists in the store; `false`
 	 * otherwise
 	 */
-	detect(request: Detect): Promise<boolean>;
+	detect(request: Detect): Promise<boolean>
 
 	/**
 	 * Enqueue a {@link Detail} request.
@@ -296,7 +297,7 @@ export type Broker = {
 	 * @returns A promise resolving to the resource materialised against the request's `model`, settled once the
 	 *     owning batch and any nested requests needed to assemble it have resolved
 	 */
-	detail<S extends Lazy<ResourceShape>, T extends Template>(request: Detail<T, S>): Promise<Match<S, T>>;
+	detail<S extends Lazy<ResourceShape>, T extends Template>(request: Detail<T, S>): Promise<Match<S, T>>
 
 	/**
 	 * Enqueue a {@link Select} request.
@@ -310,7 +311,7 @@ export type Broker = {
 	 *     items for a template and rows for a projection, settled once the owning batch and any nested requests
 	 *     needed to assemble them have resolved
 	 */
-	select<T extends Query<Slot>>(request: Select<T>): Promise<readonly Value[]>;
+	select<T extends Query<Slot>>(request: Select<T>): Promise<readonly Value[]>
 
 	/**
 	 * Enqueue a {@link Modify} request.
@@ -323,9 +324,9 @@ export type Broker = {
 	 * @returns A promise resolving to the {@link Reference} of the mutated entry, settled once the owning
 	 * batch has completed
 	 */
-	modify(request: Modify): Promise<Reference>;
+	modify(request: Modify): Promise<Reference>
 
-};
+}
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -344,7 +345,7 @@ export type Broker = {
  * the error rejects every request in its batch.
  *
  * @param handlers The batch handlers, one per request type
- * @param options The caps on how `handlers` are called
+ * @param options The caps on how `handlers` are called, and the default retrieval scope
  *
  * @returns An immutable {@link StoreClient} serving its requests in batches through `handlers`
  *
@@ -353,14 +354,15 @@ export type Broker = {
  */
 export function createBatchingStore(handlers: {
 
-	detect: Handler<Detect>
-	detail: Handler<Detail>
-	select: Handler<Select>
-	modify: Handler<Modify>
+	readonly detect: Handler<Detect>
+	readonly detail: Handler<Detail>
+	readonly select: Handler<Select>
+	readonly modify: Handler<Modify>
 
 }, {
 
-	limit = {}
+	limit = {},
+	scope = {}
 
 }: {
 
@@ -370,6 +372,15 @@ export function createBatchingStore(handlers: {
 	 * @defaultValue No limit: each handler receives its whole accumulation and every call of a round runs at once
 	 */
 	readonly limit?: Limits
+
+	/**
+	 * The {@link StoreScope | retrieval scope} that fills in the members a {@link StoreClient.lookup lookup} scope
+	 * leaves out, one by one, as a fallback rather than a ceiling. The handlers receive the locale priority of the
+	 * scope as filled in, with the locale the lookup states taking precedence over the default one.
+	 *
+	 * @defaultValue `{}`, leaving every lookup within the closed default bounds
+	 */
+	readonly scope?: StoreScope
 
 } = {}): StoreClient {
 
@@ -381,8 +392,8 @@ export function createBatchingStore(handlers: {
 
 			const items = batch.filter(({ request: { entry, state }, reject }) => {
 
-				// reject each request whose state id contradicts its entry on its own, so the
-				// rest of the batch still applies and the check stays out of storage-specific handlers
+				// each request whose state id contradicts its entry is rejected on its own, so the rest of the
+				// batch still applies and the check stays out of storage-specific handlers
 
 				const matching = state?.id === undefined || state.id === entry;
 
@@ -396,8 +407,8 @@ export function createBatchingStore(handlers: {
 
 			if ( items.length > 0 ) {
 
-				// on backend failure, reject the surviving batch rather than throw: the broker
-				// treats a handler throw as a run-wide fault and propagates it to sibling queues
+				// a backend failure rejects the surviving batch rather than throwing, as the broker treats a
+				// handler throw as a run-wide fault and propagates it to sibling queues
 
 				try {
 
@@ -419,21 +430,15 @@ export function createBatchingStore(handlers: {
 
 		async lookup<S extends Lazy<ResourceShape>, T extends Template>({ virtual = false, entry, shape, model }: {
 
-			virtual?: boolean,
+			readonly virtual?: boolean
 
-			entry: Reference,
-			shape: S,
-			model: T
+			readonly entry: Reference
+			readonly shape: S
+			readonly model: T
 
-		}, {
+		}, opts?: StoreScope): Promise<Optional<Match<S, T>>> {
 
-			locale = ["und"]
-
-		}: {
-
-			locale?: readonly Tag[]
-
-		} = {}): Promise<Optional<Match<S, T>>> {
+			const { locale = ["und"] } = fill(opts, scope);
 
 			// a virtual resource is derived rather than held, so it is detailed without probing its presence
 
@@ -455,8 +460,8 @@ export function createBatchingStore(handlers: {
 
 			const child = isString(id) ? id : mint(entry, plan, state);
 
-			// a collection a plain property holds is linked to its new member; one exposed through
-			// a foreign property is a view over the member's own link and reaches it on its own
+			// a collection a plain property holds is linked to its new member; one exposed through a foreign
+			// property is a view over the member's own link and reaches it on its own
 
 			return await broker.detect({ entry: child }) ? undefined
 				: broker.modify({ entry: child, shape: plan, state }).then(created => target.foreign

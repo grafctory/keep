@@ -66,7 +66,8 @@
  *
  * Request data is {@link validate | validated} against the supplied shape before it reaches the backend:
  *
- * - `model` is validated for {@link StoreClient.lookup lookup} and {@link StoreClient.create create}
+ * - `model` is validated for {@link StoreClient.lookup lookup}, within the bounds of its
+ *   {@link StoreScope | retrieval scope}, and for {@link StoreClient.create create}
  * - `state` is validated for {@link StoreClient.update update} and {@link StoreClient.insert insert} against the
  *   supplied shape, and for {@link StoreClient.create create} against the shape of the collected resources
  *
@@ -88,8 +89,11 @@
  *
  * **Retrieving Resources**
  *
+ * A lookup is closed by default. With no {@link StoreScope | retrieval scope}, it returns only the values a resource
+ * holds singly and the links it holds. A scope opens linked resources, collections and aggregates up to its bounds.
+ *
  * ```typescript
- * // single resource retrieval with explicit template
+ * // single resource retrieval, expanding the linked vendor one level deep
  *
  * const product = await store.lookup({
  *   entry: "http://example.com/products/1",
@@ -99,7 +103,7 @@
  *     price: {},
  *     vendor: { id: {}, name: {} }
  *   }
- * });
+ * }, { depth: 1 });
  *
  * // collection retrieval with filtering, ordering, and pagination
  *
@@ -118,7 +122,7 @@
  *       "#": 25               // limit
  *     }
  *   }
- * });
+ * }, { depth: 1, limit: 100 });
  * ```
  *
  * **Creating and Updating Resources**
@@ -207,8 +211,8 @@ import type { Awaitable } from "@grafctory/core/async";
 import type { Tag } from "@grafctory/core/language";
 import type { TraceError } from "@grafctory/core/trace";
 import type { Problem } from "@grafctory/http/reject";
-import { type Projection, Template } from "@grafctory/qest/model";
-import { type Reference, Resource } from "@grafctory/qest/state";
+import type { Projection, Template } from "@grafctory/qest/model";
+import type { Reference, Resource } from "@grafctory/qest/state";
 import type { createManagingStore } from "./stores/managing.js";
 
 
@@ -269,7 +273,7 @@ export interface Store extends StoreClient {
 	 *
 	 * @throws {@link !Error Error} if the store has been {@link Store.close closed}
 	 */
-	observe(observer: StoreObserver, resources?: Some<Reference>): () => void;
+	observe(observer: StoreObserver, resources?: Some<Reference>): () => void
 
 	/**
 	 * Execute a task within a store transaction.
@@ -311,7 +315,7 @@ export interface Store extends StoreClient {
 	 *
 	 * @throws {@link !Error Error} if the store has been {@link Store.close closed}
 	 */
-	execute<V>(task: (store: StoreClient) => Awaitable<V>): Promise<V>;
+	execute<V>(task: (store: StoreClient) => Awaitable<V>): Promise<V>
 
 	/**
 	 * Release resources held by this store.
@@ -323,7 +327,7 @@ export interface Store extends StoreClient {
 	 * @returns A promise resolving when all resources have been released; rejects with a {@link Problem} if a
 	 * clean-up error occurs
 	 */
-	close(): Promise<void>;
+	close(): Promise<void>
 
 }
 
@@ -360,16 +364,18 @@ export interface StoreClient {
 	 * > request. A template retrieving every member the shape declares MUST be written out explicitly.
 	 *
 	 * > [!CAUTION]
-	 * > By default, `model` templates support the full query language, including aggregate transforms and nested
-	 * > expansion. When exposing retrieval to untrusted clients, restrict query complexity through the
-	 * > {@link StoreScope | scope}: set `plain` to `true`, `depth` to `0` or a positive value, and/or `limit` to a
-	 * > maximum result set size.
+	 * > The {@link StoreScope | scope} is closed by default: a `model` stating no bounds may ask only for the values
+	 * > a resource holds singly and the links it holds. `stats` opens the aggregate transforms, `depth` the nested
+	 * > expansion and `limit` the collections, each up to the bound stated. The store default scope only fills in the
+	 * > bounds a lookup leaves out, and never caps the ones it states. A service taking the scope from an untrusted
+	 * > client must cap it before calling `lookup`, to no more than it is prepared to serve and never to `Infinity`.
 	 *
 	 * @typeParam S - The shape driving the retrieval
 	 * @typeParam T - The retrieval template, naming only members the shape carries
 	 *
 	 * @param request - The resource to retrieve, the shape describing it and the template narrowing it
-	 * @param scope - The {@link StoreScope | retrieval scope}, bounding `model` and setting the locale priority
+	 * @param scope - The {@link StoreScope | retrieval scope}, bounding `model` and setting the locale priority; the
+	 *     members it leaves out are filled in from the default scope the store was built with, if any
 	 *
 	 * @returns A promise resolving to an immutable copy of the resource data narrowed to the members `model` names,
 	 * or to `undefined` if a held resource is not present in the store; rejects with a {@link !RangeError RangeError}
@@ -378,7 +384,10 @@ export interface StoreClient {
 	 *
 	 * @throws {@link !Error Error} if the store has been {@link Store.close closed}
 	 */
-	lookup<S extends Lazy<ResourceShape>, T extends Model<S, T>>(request: StoreLookup<S, T>, scope?: StoreScope): Promise<Optional<Match<S, T>>>;
+	lookup<S extends Lazy<ResourceShape>, T extends Model<S, T>>(
+		request: StoreLookup<S, T>,
+		scope?: StoreScope
+	): Promise<Optional<Match<S, T>>>
 
 	/**
 	 * Create a resource.
@@ -417,7 +426,9 @@ export interface StoreClient {
 	 *
 	 * @see {@link StoreClient.insert insert} for unconditional insertion under a known identifier
 	 */
-	create<S extends Lazy<ResourceShape>, T extends Slice<S, T>>(request: StoreCreate<S, T>): Promise<Optional<Reference>>;
+	create<S extends Lazy<ResourceShape>, T extends Slice<S, T>>(
+		request: StoreCreate<S, T>
+	): Promise<Optional<Reference>>
 
 	/**
 	 * Update a resource.
@@ -444,7 +455,7 @@ export interface StoreClient {
 	 *
 	 * @see {@link StoreClient.insert insert} for unconditional insertion
 	 */
-	update<S extends Lazy<ResourceShape>>(request: StoreUpdate<S>): Promise<Optional<Reference>>;
+	update<S extends Lazy<ResourceShape>>(request: StoreUpdate<S>): Promise<Optional<Reference>>
 
 	/**
 	 * Delete a resource.
@@ -468,7 +479,7 @@ export interface StoreClient {
 	 *
 	 * @see {@link StoreClient.remove remove} for unconditional removal
 	 */
-	delete<S extends Lazy<ResourceShape>>(request: StoreDelete<S>): Promise<Optional<Reference>>;
+	delete<S extends Lazy<ResourceShape>>(request: StoreDelete<S>): Promise<Optional<Reference>>
 
 
 	/**
@@ -497,7 +508,7 @@ export interface StoreClient {
 	 * @see {@link StoreClient.create create} for conditional creation
 	 * @see {@link StoreClient.update update} for conditional replacement
 	 */
-	insert<S extends Lazy<ResourceShape>>(request: StoreUpdate<S>): Promise<Reference>;
+	insert<S extends Lazy<ResourceShape>>(request: StoreUpdate<S>): Promise<Reference>
 
 	/**
 	 * Remove a resource.
@@ -521,7 +532,7 @@ export interface StoreClient {
 	 *
 	 * @see {@link StoreClient.delete delete} for conditional removal
 	 */
-	remove<S extends Lazy<ResourceShape>>(request: StoreDelete<S>): Promise<Reference>;
+	remove<S extends Lazy<ResourceShape>>(request: StoreDelete<S>): Promise<Reference>
 
 }
 
@@ -529,8 +540,17 @@ export interface StoreClient {
  * Store retrieval scope.
  *
  * Bounds the aggregates, nesting depth and page size a {@link StoreClient.lookup lookup} admits in its `model`, and
- * sets the locale priority for its localised content. Every member is optional. An empty scope admits any `model`
- * the shape validates, and resolves localised content against the undetermined `und` tag alone.
+ * sets the locale priority for its localised content. Every member is optional, and the scope is closed by default.
+ * An empty scope admits only the values a resource holds singly and the links it holds. It resolves localised content
+ * against the undetermined `und` tag alone. Each bound opens one part of the query language up to the value it
+ * states, and an `Infinity` bound opens that part entirely, with no cap on what a caller may ask for.
+ *
+ * Every store factory takes a default scope that fills in the members a lookup leaves out, one by one. A deployment
+ * that trusts its callers states wide bounds once, where the store is built, rather than on every lookup it makes.
+ *
+ * > [!CAUTION]
+ * > The default scope is a fallback, not a ceiling. A member a lookup states replaces the default, whether it is
+ * > narrower or wider. A service taking the scope from an untrusted client must cap it before calling the store.
  */
 export type StoreScope = {
 
@@ -541,35 +561,35 @@ export type StoreScope = {
 	 *
 	 * @defaultValue `["und"]`
 	 */
-	locale?: readonly Tag[]
+	readonly locale?: readonly Tag[]
 
 	/**
-	 * Whether to reject `model` templates carrying aggregate transforms (`count`, `sum`, `min`, `max`, `avg`),
-	 * admitting retrieval but not computation.
+	 * Whether to admit `model` templates with aggregate transforms (`count`, `sum`, `min`, `max`, `avg`).
 	 *
-	 * @defaultValue `false`, admitting the full query language
+	 * @defaultValue `false`, admitting retrieval but not computation
 	 */
-	plain?: boolean
+	readonly stats?: boolean
 
 	/**
-	 * Maximum nesting admitted for `model` expansion and query probe paths.
+	 * Maximum number of links a `model` may traverse, through nested templates and query paths alike.
 	 *
-	 * Each nested resource or path segment counts against the budget. `0` rejects any nested template, but still
-	 * admits IRI references.
+	 * Each nested resource or path step counts against the budget. `0` refuses any nested template, but still admits
+	 * a link retrieved as the IRI naming its target. `Infinity` admits a traversal of any length.
 	 *
-	 * @defaultValue Unbounded
+	 * @defaultValue `0`
 	 */
-	depth?: number
+	readonly depth?: number
 
 	/**
 	 * Maximum page size admitted for the `#` pagination constraint on `model` collections.
 	 *
-	 * A positive value caps the result set. A `#` exceeding it, or set to `0` (unbounded), is rejected, and a
-	 * collection with no `#` is held to it. `0` leaves result sets unbounded.
+	 * A positive value caps each page: a `#` exceeding it, or set to `0` to ask for no limit, is rejected, and a
+	 * collection with no `#` is held to it. `0` refuses every collection. `Infinity` admits any page, leaving the
+	 * paging of each collection to the caller, who may then ask for the whole set at once.
 	 *
 	 * @defaultValue `0`
 	 */
-	limit?: number
+	readonly limit?: number
 
 }
 
@@ -595,7 +615,7 @@ export interface StoreObserver {
 	 * @param mutations - Record mapping resource identifiers to existence flags
 	 *     (`true` for upserted, `false` for removed)
 	 */
-	(mutations: { readonly [entry: Reference]: boolean }): Awaitable<void>;
+	(mutations: { readonly [entry: Reference]: boolean }): Awaitable<void>
 
 }
 
@@ -621,17 +641,17 @@ export type StoreLookup<S extends Lazy<ResourceShape>, T extends Model<S, T>> = 
 	 *
 	 * @defaultValue `false` (retrieved as held)
 	 */
-	readonly virtual?: boolean;
+	readonly virtual?: boolean
 
 	/**
 	 * Absolute identifier of the resource to be retrieved.
 	 */
-	readonly entry: Reference;
+	readonly entry: Reference
 
 	/**
 	 * Resource shape the retrieval is validated against, possibly deferred to break definition cycles.
 	 */
-	readonly shape: S;
+	readonly shape: S
 
 	/**
 	 * Retrieval template defining the data envelope of the result.
@@ -639,7 +659,7 @@ export type StoreLookup<S extends Lazy<ResourceShape>, T extends Model<S, T>> = 
 	 * The template names only members carried by `shape`, each in a form its range admits. Multi-valued members may
 	 * also state filtering, ordering and pagination constraints, or a projection in place of a template.
 	 */
-	readonly model: T;
+	readonly model: T
 
 }
 
@@ -657,18 +677,18 @@ export type StoreCreate<S extends Lazy<ResourceShape>, T extends Slice<S, T>> = 
 	/**
 	 * Absolute identifier of the resource collecting the new one.
 	 */
-	readonly entry: Reference;
+	readonly entry: Reference
 
 	/**
 	 * Resource shape the creation is validated against, describing the collecting resource, possibly deferred to
 	 * break definition cycles.
 	 */
-	readonly shape: S;
+	readonly shape: S
 
 	/**
 	 * Collection slice naming the multi-valued property of `shape` that collects the new resource.
 	 */
-	readonly model: T;
+	readonly model: T
 
 	/**
 	 * Initial state of the new resource; an explicit `id` must be nested under `entry`.
@@ -690,12 +710,12 @@ export type StoreUpdate<S extends Lazy<ResourceShape>> = {
 	/**
 	 * Absolute identifier of the resource to be persisted.
 	 */
-	readonly entry: Reference;
+	readonly entry: Reference
 
 	/**
 	 * Resource shape `state` is validated against, possibly deferred to break definition cycles.
 	 */
-	readonly shape: S;
+	readonly shape: S
 
 	/**
 	 * Complete state for the resource, as `shape` describes it, replacing any existing data; its `id`, if stated,
@@ -718,12 +738,12 @@ export type StoreDelete<S extends Lazy<ResourceShape>> = {
 	/**
 	 * Absolute identifier of the resource to be discarded.
 	 */
-	readonly entry: Reference;
+	readonly entry: Reference
 
 	/**
 	 * Resource shape identifying the embedded and captive data discarded with the resource, possibly deferred to
 	 * break definition cycles.
 	 */
-	readonly shape: S;
+	readonly shape: S
 
 }

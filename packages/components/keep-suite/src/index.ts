@@ -24,14 +24,15 @@
  * execution, mutation events, and lifecycle management.
  *
  * Connectors call {@link testStore} with a {@link StoreTestOptions} object that provisions store instances and loads
- * them with the {@link toys | sample dataset}.
+ * them with the {@link toys | sample dataset}. The suite states no retrieval scope on its lookups, so each store it
+ * opens MUST take a default scope open to linked resources, whole collections and aggregates, as in the example.
  *
  * ```typescript
  * import { testStore } from "@grafctory/keep-suite";
  * import { describe } from "vitest";
  *
  * describe("my-connector", () => testStore({
- *   open: () => createMyStore(),
+ *   open: () => createMyStore({ scope: { stats: true, depth: Infinity, limit: Infinity } }),
  *   contains: (id) => myStoreExists(id),
  *   includes: (resource, shape) => myStoreIncludes(resource, shape),
  *   excludes: (resource, shape) => myStoreExcludes(resource, shape),
@@ -81,7 +82,7 @@ import { testRetrieveVirtual } from "./retrieve/virtual.js";
  * @typeParam S The resource shape the probe conforms to
  */
 export type Probe<S extends Lazy<ResourceShape>> =
-	ResourceShape extends Eager<S> ? Resource : DeepPartial<State<S>> & Resource;
+	ResourceShape extends Eager<S> ? Resource : DeepPartial<State<S>> & Resource
 
 /**
  * Sub-suite or test selector pattern accepted by {@link StoreTestOptions.target | target} and
@@ -116,7 +117,7 @@ export type StoreTestPatterns =
 	| "ManageExecuteIsolation"
 	| "ManageClose"
 
-	| (string & {});
+	| (string & {})
 
 /**
  * Sub-suite and test selection for a conformance run.
@@ -138,7 +139,7 @@ export type StoreTestScope = {
 	 * `(string & {})` branch and may target individual `describe` blocks or test names. When omitted (or empty), every
 	 * sub-suite and test runs unless ignored.
 	 */
-	readonly target?: ReadonlyArray<StoreTestPatterns>;
+	readonly target?: ReadonlyArray<StoreTestPatterns>
 
 	/**
 	 * Ignore sub-suites or tests whose path contains any of the given patterns.
@@ -146,7 +147,7 @@ export type StoreTestScope = {
 	 * Same matching semantics as {@link target}. An ignore match always wins: a path matched by both `target` and
 	 * `ignore` is skipped.
 	 */
-	readonly ignore?: ReadonlyArray<StoreTestPatterns>;
+	readonly ignore?: ReadonlyArray<StoreTestPatterns>
 
 }
 
@@ -162,13 +163,18 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 *
 	 * Called once before all tests, paired with {@link StoreTestOptions.close | close} for teardown. Sample data is
 	 * loaded separately via {@link StoreTestOptions.populate | populate}.
+	 *
+	 * > [!IMPORTANT]
+	 * > The suite looks resources up with no {@link @grafctory/keep!StoreScope | retrieval scope} of its own, asking
+	 * > for nested resources, whole collections and aggregates alike. The store MUST be opened with a default scope
+	 * > open to all of them, such as `{ stats: true, depth: Infinity, limit: Infinity }`.
 	 */
-	readonly open: () => Awaitable<S>;
+	readonly open: () => Awaitable<S>
 
 	/**
 	 * Closes the store instance after all tests complete.
 	 */
-	readonly close?: () => Awaitable<void>;
+	readonly close?: () => Awaitable<void>
 
 
 	/**
@@ -180,7 +186,7 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 *
 	 * @param entry - The resource identifier to check
 	 */
-	readonly contains: (entry: Reference) => Awaitable<boolean>;
+	readonly contains: (entry: Reference) => Awaitable<boolean>
 
 	/**
 	 * Checks whether every fact described by a resource is present in the store.
@@ -198,7 +204,7 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 * @param entry - A resource (possibly partial) whose specified facts must all be present
 	 * @param shape - The resource shape describing the resource structure
 	 */
-	readonly includes: <S extends Lazy<ResourceShape>>(entry: Probe<S>, shape: S) => Awaitable<boolean>;
+	readonly includes: <S extends Lazy<ResourceShape>>(entry: Probe<S>, shape: S) => Awaitable<boolean>
 
 	/**
 	 * Checks whether every fact described by a resource is absent from the store.
@@ -216,7 +222,7 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 * @param entry - A resource (typically partial) whose specified facts must all be absent
 	 * @param shape - The resource shape describing the resource structure
 	 */
-	readonly excludes: <S extends Lazy<ResourceShape>>(entry: Probe<S>, shape: S) => Awaitable<boolean>;
+	readonly excludes: <S extends Lazy<ResourceShape>>(entry: Probe<S>, shape: S) => Awaitable<boolean>
 
 
 	/**
@@ -227,7 +233,7 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 *
 	 * Called by the retrieval sub-suites before their tests run, so each of them reads the pristine sample dataset.
 	 */
-	readonly populate: () => Awaitable<void>;
+	readonly populate: () => Awaitable<void>
 
 	/**
 	 * Generates an isolated copy of a sample resource with a unique identifier and inserts it into the store.
@@ -240,7 +246,7 @@ export interface StoreTestOptions<S extends StoreClient = StoreClient> extends S
 	 *
 	 * @returns The inserted copy with a unique `id`
 	 */
-	readonly generate: <S extends Lazy<ResourceShape>>(sample: State<S> & Resource, shape: S) => Awaitable<State<S>>;
+	readonly generate: <S extends Lazy<ResourceShape>>(sample: State<S> & Resource, shape: S) => Awaitable<State<S>>
 
 }
 
