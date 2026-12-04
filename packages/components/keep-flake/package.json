@@ -1,6 +1,6 @@
 {
   "name": "@grafctory/keep-flake",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Shape-driven traversal trees for @grafctory/keep connectors.",
   "keywords": [
     "typescript",
@@ -51,7 +51,7 @@
     "@grafctory/qest": "^0.15.2"
   },
   "devDependencies": {
-    "@grafctory/keep-suite": "^0.16.0",
+    "@grafctory/keep-suite": "^0.17.0",
     "typescript": "^6.0.3",
     "vitest": "^4.0.13"
   }
