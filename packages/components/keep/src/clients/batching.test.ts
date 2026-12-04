@@ -15,7 +15,15 @@
  */
 
 import { reference } from "@grafctory/blue/reference";
-import { id, multiple, optional, type Property, required, resource, type ResourceShape } from "@grafctory/blue/resource";
+import {
+	id,
+	multiple,
+	optional,
+	type Property,
+	required,
+	resource,
+	type ResourceShape
+} from "@grafctory/blue/resource";
 import { string } from "@grafctory/blue/string";
 import { eager } from "@grafctory/blue/value";
 import type { Lazy } from "@grafctory/core";
@@ -810,7 +818,10 @@ describe("createBroker", () => {
 			await Promise.all([
 				loader.modify(modifyRequest({ entry: "http://example.com/a" })),
 				loader.modify(modifyRequest({ entry: "http://example.com/b", shape: Node, state: {} })),
-				loader.modify(modifyRequest({ entry: "http://example.com/c", link: { property, item: "http://example.com/a" } }))
+				loader.modify(modifyRequest({
+					entry: "http://example.com/c",
+					link: { property, item: "http://example.com/a" }
+				}))
 			]);
 
 			expect(calls).toEqual([["http://example.com/a", "http://example.com/b", "http://example.com/c"]]);

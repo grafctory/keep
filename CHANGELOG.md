@@ -19,6 +19,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking**: Upgrade `@grafctory/core` to `^0.15.0`, `@grafctory/blue` to `^0.17.0`, `@grafctory/http` to `^0.9.0`,
+  `@grafctory/qest` to `^0.16.0`, `@grafctory/tape` to `^0.14.0`, `@grafctory/trio` to `^0.4.0` and
+  `@grafctory/wire-sparql` to `^0.16.0`; projects using Core, Blue, HTTP, QEST, Tape, Trio or Wire alongside these
+  packages raise their own dependencies to match, so that every package shares a single copy of each
 - **Breaking**: A lookup stating no retrieval scope is closed and admits bare links only, refusing nested resources,
   collections and aggregate transforms; `Infinity` opts into unbounded nesting or pages
 - **Breaking**: A `limit` of `0` refuses collections rather than leaving them unbounded

@@ -46,20 +46,20 @@
     "check": "npx vitest --typecheck run"
   },
   "dependencies": {
-    "@grafctory/blue": "^0.16.0",
-    "@grafctory/core": "^0.14.3",
+    "@grafctory/blue": "^0.17.0",
+    "@grafctory/core": "^0.15.0",
     "@grafctory/keep": "^0.17.0",
     "@grafctory/keep-flake": "^0.17.0",
-    "@grafctory/qest": "^0.15.2",
-    "@grafctory/tape": "^0.13.3",
-    "@grafctory/trio": "^0.3.2",
-    "@grafctory/wire-sparql": "^0.15.0"
+    "@grafctory/qest": "^0.16.0",
+    "@grafctory/tape": "^0.14.0",
+    "@grafctory/trio": "^0.4.0",
+    "@grafctory/wire-sparql": "^0.16.0"
   },
   "devDependencies": {
     "@grafctory/keep-suite": "^0.17.0",
-    "@grafctory/wire-sparql-http": "^0.15.0",
-    "@grafctory/wire-sparql-oxigraph": "^0.15.0",
-    "@grafctory/wire-sparql-rdf4j": "^0.15.0",
+    "@grafctory/wire-sparql-http": "^0.16.0",
+    "@grafctory/wire-sparql-oxigraph": "^0.16.0",
+    "@grafctory/wire-sparql-rdf4j": "^0.16.0",
     "oxigraph": "^0.5.13",
     "testcontainers": "^12.1.0",
     "typescript": "^6.0.3",

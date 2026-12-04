@@ -24,6 +24,7 @@ import type { Store, StoreClient, StoreScope } from "../index.js";
 import { createManagingStore } from "../stores/managing.js";
 import { createValidatingStore } from "./validating.js";
 
+
 describe("createValidatingStore", () => {
 
 	const shape = resource({

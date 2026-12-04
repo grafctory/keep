@@ -1570,7 +1570,12 @@ describe("flake methods", () => {
 
 		it("restricts the template to the branches one variant declares", async () => {
 
-			const address = at(createFlake(Vendor, { address: { "0": { city: {} }, "1": { latitude: {} } } }), "address");
+			const address = at(createFlake(Vendor, {
+				address: {
+					"0": { city: {} },
+					"1": { latitude: {} }
+				}
+			}), "address");
 
 			const resources = getShapeBranches(address.range.shape).filter(variant => variant.kind === "resource");
 

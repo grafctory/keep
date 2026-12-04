@@ -80,7 +80,7 @@
       "DeepPartial": "https://grafctory.github.io/core/types/values.DeepPartial.html"
     },
     "@grafctory/http": {
-      "Problem": "https://grafctory.github.io/http/types/success.Problem.html"
+      "Problem": "https://grafctory.github.io/http/types/reject.Problem.html"
     },
     "@grafctory/trio": {
       "Term": "https://grafctory.github.io/trio/types/index.Term.html",
