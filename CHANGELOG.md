@@ -14,6 +14,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Every store factory, connectors included, takes a default `scope` that fills in the retrieval bounds a lookup
   leaves out, so a deployment states wide bounds once where the store is built; a lookup may still state its own
+- `@grafctory/keep-suite` checks that a store rejects localised values breaking their content shape, keeps Markdown
+  content verbatim, and never holds query operands on localised properties to that shape
 
 ### Changed
 
@@ -22,6 +24,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking**: A `limit` of `0` refuses collections rather than leaving them unbounded
 - **Breaking**: `StoreScope.plain` is replaced by `stats`, which admits aggregate transforms when `true`, and the
   `StoreScope` members are read-only
+- **Breaking**: The `@grafctory/keep-suite` sample shapes hold localised text to a content shape, so labels, names and
+  other short values must be single-line trimmed text, while descriptions, comments and reviews are kept as Markdown
 
 ### Security
 

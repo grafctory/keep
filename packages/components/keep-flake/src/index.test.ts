@@ -121,13 +121,13 @@ describe("createFlake", () => {
 			type: type(),
 
 			label: required(string),
-			description: optional(dictionary()),
-			info: optional(dictionary({ languageIn: ["en", "de"] })),
+			description: optional(dictionary(string())),
+			info: optional(dictionary(string(), { languageIn: ["en", "de"] })),
 
 			count: required(integer),
 
 			tags: multiple(Tag),
-			keywords: multiple(dictionary()),
+			keywords: multiple(dictionary(string())),
 			archived: optional(reference(Tag), { captive: true }),
 			parent: optional(reference(Thing)),
 			children: multiple(reference(Thing), { foreign: true }),
@@ -187,7 +187,7 @@ describe("createFlake", () => {
 			it.each([
 				["string", string()],
 				["number", decimal()],
-				["dictionary", dictionary()]
+				["dictionary", dictionary(string())]
 			] as const)("yields a degenerate leaf flake on a %s shape", async (_, shape) => {
 
 				const flake = createFlake(shape);
@@ -339,7 +339,7 @@ describe("createFlake", () => {
 			it.each([
 				["string", string()],
 				["number", decimal()],
-				["dictionary", dictionary()]
+				["dictionary", dictionary(string())]
 			] as const)("yields a degenerate leaf flake on a %s shape, ignoring the template", async (_, shape) => {
 
 				const flake = createFlake(shape, { label: {} } as Template);
@@ -1238,7 +1238,7 @@ describe("createFlake", () => {
 			it.each([
 				["string", string()],
 				["number", decimal()],
-				["dictionary", dictionary()]
+				["dictionary", dictionary(string())]
 			] as const)("yields a leaf flake on a %s shape", async (_, shape) => {
 
 				const flake = createQueryFlake(shape, {});
@@ -1752,7 +1752,7 @@ describe("union methods", () => {
 
 	const text = string();
 	const link = reference(Dealer);
-	const label = dictionary();
+	const label = dictionary(string());
 
 
 	describe("getUnionBranches", () => {

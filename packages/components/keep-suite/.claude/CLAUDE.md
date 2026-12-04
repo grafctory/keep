@@ -79,7 +79,8 @@ the property's own value rather than an omission.
 	- **array properties** — multi-valued slots, element content as per scalar (including captive references via cascading
 		captive writes, deferred), set semantics (duplicate elision, order immaterial); empty `[]` ignored
 	- **localised properties** — `Dictionary` value sets; empty map `{}` and empty shorthand `[]` ignored, and an empty
-		tag entry ignored on an array-per-tag property and rejected on a single-string-per-tag one
+		tag entry ignored on an array-per-tag property and rejected on a single-string-per-tag one; every string under
+		every tag is held to the content shape the property declares, so a value breaking it is rejected
 		- single-valued language map
 		- multi-valued language map
 	- **union properties** — state and template hierarchies diverge at this leaf; per-branch content follows scalar /
@@ -184,7 +185,9 @@ union, embedded, foreign references) via nested `Template` expansion.
 	alike (scalar, array, localised, union): absent slots are never surfaced as empty `[]`/`{}` structures
 - **Localised retrieval**: tests exercising localised text MUST cover both the atomic (the coalesced label, a plain
 	string or string array per the property's per-tag cardinality) and the locale (the tag-keyed `Dictionary` filtered by
-	its tag ranges), verifying retrieval returns values in the requested shape (§5.3, §5.4)
+	its tag ranges), verifying retrieval returns values in the requested shape (§5.3, §5.4). Criteria operands on a
+	localised property are compared as plain strings, so tests MUST show they are never held to its content shape
+	(§5.7, §6.2)
 - **Reverse predicates**: retrieval through a `reverse` predicate MUST yield the inverse triples written by the forward
 	slot
 - **Foreign references**: retrieval through a `foreign` reference MUST yield the triples owned by the target property

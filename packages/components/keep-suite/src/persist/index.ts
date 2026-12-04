@@ -709,7 +709,45 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 				}));
 
+				it("should persist markdown content verbatim", factory(async ({ store, includes }) => {
+
+					// markdown content is held to no lexical rule, so line breaks, indentation, the trailing spaces
+					// encoding a hard break and characters needing escape in the backend must all survive storage
+
+					const state = testProduct("NEW-008", "Markdown Product", {
+						description: {
+							en: "  Indented intro with a hard break  \nnext line\n\n- item\n\t- nested \"quoted\" \\ item\n"
+						}
+					});
+
+					await created(store, { entry: state.id, shape: Product, state });
+
+					expect(await includes(state, Product)).toBeTruthy();
+
+				}));
+
 			}
+
+			it.each([
+				["an untrimmed value", " Padded Name ", 1],
+				["a multi-line value", "Two\nLines", 2],
+				["a value with a tab", "Tabbed\tName", 3],
+				["a value with repeated spaces", "Spaced  Name", 4],
+				["an over-length value", "x".repeat(201), 5]
+			])("should reject a localised value breaking its content shape with %s", (_label, name, n) => factory(async ({ store }) => {
+
+				// a dictionary holds every string under every tag to its content shape: `Product.name` is
+				// single-line plain text of at most 200 characters
+
+				const code = `TXT-${{ create: 1, update: 2, insert: 3 }[op]}0${n}`;
+				const sample = testProduct(code, "Content Shape Product");
+
+				const state: Resource = { ...sample, name: { en: "Valid Name", it: name } };
+
+				await expect(write(store, op, { entry: sample.id, shape: Product, state }))
+					.rejects.toBeInstanceOf(TraceError);
+
+			})());
 
 			it("should reject a mixed scalar/array localised map (§4.3)", factory(async ({ store }) => {
 

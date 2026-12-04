@@ -51,6 +51,17 @@
       "TypeError": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/TypeError",
       "fetch": "https://developer.mozilla.org/en-US/docs/Web/API/Window/fetch"
     },
+    "string": {
+      "StringShape": "https://grafctory.github.io/blue/types/string.StringShape.html",
+      "string": "https://grafctory.github.io/blue/functions/string.string.html",
+      "text": "https://grafctory.github.io/blue/functions/string.text.html",
+      "markdown": "https://grafctory.github.io/blue/functions/string.markdown.html",
+      "date": "https://grafctory.github.io/blue/functions/string.date.html",
+      "email": "https://grafctory.github.io/blue/functions/string.email.html"
+    },
+    "dictionary": {
+      "dictionary": "https://grafctory.github.io/blue/functions/dictionary.dictionary.html"
+    },
     "@grafctory/blue/union": {
       "getShapeBranches": "https://grafctory.github.io/blue/functions/union.getShapeBranches.html"
     },

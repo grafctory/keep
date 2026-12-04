@@ -322,6 +322,30 @@ export function testRetrieveLocalised(factory: TestFactory): void {
 
 			}));
 
+			it.each<readonly [string, Criteria, (v: { label: Local }) => boolean]>([
+				["an empty comparison bound", { ">=label": "" }, v => coalesce(v.label) !== undefined],
+				["an untrimmed search query", { "~label": " Giochi  Piccoli " }, v => {
+					const haystack = (coalesce(v.label) ?? "").toLowerCase();
+					return ["giochi", "piccoli"].every(token => haystack.includes(token));
+				}],
+				["a multi-line option", { "?label": ["ToyMaster\nGmbH"] }, () => false]
+			])("should accept %s breaking the content shape of a localised property (§5.7)", (_label, criteria, matches) => factory(async ({ store }) => {
+
+				// §5.7 + §6.2: an operand on a localised target constrains its coalesced value as an ordinary
+				// xsd:string, so the content shape the dictionary holds stored strings to never applies
+
+				const expected = vendors.filter(matches).map(v => v.id).sort();
+
+				const result = members(await store.lookup({
+					entry: VendorCatalogue,
+					shape: Vendors,
+					model: catalogue({ id: {} }, criteria)
+				})) ?? [];
+
+				expect(result.map(r => r.id).sort()).toEqual(expected);
+
+			})());
+
 		});
 
 

@@ -28,7 +28,7 @@ import {
 	resource as shaped,
 	type ResourceShape
 } from "@grafctory/blue/resource";
-import { string, type StringShape } from "@grafctory/blue/string";
+import { string, type StringShape, text } from "@grafctory/blue/string";
 import { eager, type Shape, type State } from "@grafctory/blue/value";
 import { error, isBoolean, isNumber, isString, type Lazy, map, type Scalar } from "@grafctory/core";
 import { some, type Some } from "@grafctory/core/arrays";
@@ -1198,7 +1198,7 @@ function testSPARQLStore(factory: () => Repository, {
 
 			const Limit = shaped({
 				limit: required(string(), { forward: `${base}toys#limit` }),
-				label: optional(dictionary({ uniqueLang: true }), { forward: rdfs.label }),
+				label: optional(dictionary(text(), { uniqueLang: true }), { forward: rdfs.label }),
 				state: optional(reference(State), { forward: `${base}toys#state` })
 			});
 

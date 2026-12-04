@@ -47,7 +47,20 @@ import {
 	type ResourceShape,
 	type
 } from "@grafctory/blue/resource";
-import { date, duration, email, instant, phone, string, time, timestamp, url, year } from "@grafctory/blue/string";
+import {
+	date,
+	duration,
+	email,
+	instant,
+	markdown,
+	phone,
+	string,
+	text,
+	time,
+	timestamp,
+	url,
+	year
+} from "@grafctory/blue/string";
 import { union } from "@grafctory/blue/union";
 import type { Lazy } from "@grafctory/core";
 import { createNamespace } from "@grafctory/core/resource";
@@ -179,8 +192,8 @@ export const languages = [
 /**
  * Shared localised labelling for all resources.
  *
- * Provides multilingual `label` and `comment` properties constrained to {@link languages}, with `label` also
- * admitting the language-neutral `und` tag.
+ * Provides a multilingual single-line plain-text `label` and a multilingual Markdown `comment`, both constrained to
+ * {@link languages}, with `label` also admitting the language-neutral `und` tag.
  */
 export function Entity() {
 	return resource({
@@ -190,13 +203,15 @@ export function Entity() {
 
 	}, {
 
-		label: required(dictionary({
-
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
 
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
 
 		}), {
 
@@ -204,13 +219,15 @@ export function Entity() {
 
 		}),
 
-		comment: optional(dictionary({
-
-			uniqueLang: true,
-			languageIn: languages,
+		comment: optional(dictionary(markdown({
 
 			minLength: 10,
 			maxLength: 500
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: languages
 
 		}), {
 
@@ -254,7 +271,12 @@ export function Resources() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true, languageIn: languages }))
+		label: required(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		}))
 
 	});
 }
@@ -293,7 +315,12 @@ export function Categories() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true, languageIn: languages }))
+		label: required(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		}))
 
 	});
 }
@@ -314,14 +341,37 @@ export function Category() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true })),
-		comment: optional(dictionary({ uniqueLang: true })),
+		label: required(dictionary(text(), {
+
+			uniqueLang: true
+
+		})),
+		comment: optional(dictionary(markdown(), {
+
+			uniqueLang: true
+
+		})),
 
 		featured: required(boolean),
 
 		code: required(string({ pattern: /^\d{4}$/ })),
-		title: required(dictionary({ uniqueLang: true, languageIn: languages })),
-		description: optional(dictionary({ uniqueLang: true, languageIn: languages, minLength: 10, maxLength: 500 })),
+		title: required(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		})),
+		description: optional(dictionary(markdown({
+
+			minLength: 10,
+			maxLength: 500
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		})),
 
 		// bidirectional linking
 
@@ -349,7 +399,12 @@ export function Vendors() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true, languageIn: languages }))
+		label: required(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		}))
 
 	});
 }
@@ -369,11 +424,16 @@ export function Vendor() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
 		code: required(string({ pattern: /^\d{4}$/ })),
@@ -440,7 +500,12 @@ export function Certified() {
  */
 export function Origin() {
 	return union(
-		dictionary({ uniqueLang: true, languageIn: ["und", ...languages] }),
+		dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
+		}),
 		Place
 	);
 }
@@ -458,7 +523,17 @@ export function Origin() {
 export function Tagline() {
 	return union(
 		string({ minLength: 1, maxLength: 100 }),
-		dictionary({ uniqueLang: true, languageIn: ["und", ...languages], minLength: 1, maxLength: 100 })
+		dictionary(text({
+
+			minLength: 1,
+			maxLength: 100
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
+		})
 	);
 }
 
@@ -490,11 +565,16 @@ export function PostalAddress() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
 		street: required(string({ maxLength: 200 })),
@@ -518,11 +598,16 @@ export function Place() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
 		latitude: required(decimal({ minInclusive: -90, maxInclusive: 90 })),
@@ -562,7 +647,12 @@ export function Products() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true, languageIn: languages }))
+		label: required(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		}))
 
 	});
 }
@@ -581,13 +671,45 @@ export function Product() {
 
 	}, {
 
-		label: required(dictionary({ uniqueLang: true })),
-		comment: optional(dictionary({ uniqueLang: true })),
+		label: required(dictionary(text(), {
+
+			uniqueLang: true
+
+		})),
+		comment: optional(dictionary(markdown(), {
+
+			uniqueLang: true
+
+		})),
 
 		sku: required(string({ pattern: /^[A-Z0-9-]+$/ })),
-		name: required(dictionary({ uniqueLang: true, languageIn: languages, minLength: 1, maxLength: 200 })),
-		description: optional(dictionary({ uniqueLang: true, languageIn: languages, minLength: 10, maxLength: 2000 })),
-		keywords: multiple(dictionary({ languageIn: languages })),
+		name: required(dictionary(text({
+
+			minLength: 1,
+			maxLength: 200
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		})),
+		description: optional(dictionary(markdown({
+
+			minLength: 10,
+			maxLength: 2000
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		})),
+		keywords: multiple(dictionary(text(), {
+
+			languageIn: languages
+
+		})),
 
 		homepage: optional(url),
 		launched: optional(date),
@@ -640,11 +762,16 @@ export function Image() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
 		url: required(url),
@@ -678,11 +805,16 @@ export function Video() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
 		url: required(url),
@@ -691,7 +823,12 @@ export function Video() {
 		// localised counterpart of the plain-string `Image.caption`, diverging string vs dictionary under the
 		// shared `caption` predicate so `media.caption` reaches both kinds across the Media union
 
-		caption: optional(dictionary({ uniqueLang: true, languageIn: languages })),
+		caption: optional(dictionary(text(), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		})),
 		subject: optional(reference(Category))
 
 	});
@@ -700,7 +837,7 @@ export function Video() {
 /**
  * Individual product review with timestamped content.
  *
- * Embedded resource within {@link Product} capturing author, rating, and localised review text.
+ * Embedded resource within {@link Product} capturing author, rating, and localised Markdown review content.
  */
 export function Review() {
 	return resource(Entity, {
@@ -709,20 +846,39 @@ export function Review() {
 
 	}, {
 
-		label: required(dictionary({
-			uniqueLang: true,
-			languageIn: ["und", ...languages],
+		label: required(dictionary(text({
+
 			minLength: 1,
 			maxLength: 80
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: ["und", ...languages]
+
 		})),
 
-		comment: optional(dictionary({ uniqueLang: true })),
+		comment: optional(dictionary(markdown(), {
+
+			uniqueLang: true
+
+		})),
 
 		author: required(string({ minLength: 1, maxLength: 100 })),
 		posted: required(instant),
 
 		rating: required(byte({ minInclusive: 1, maxInclusive: 5 })),
-		content: required(dictionary({ uniqueLang: true, languageIn: languages, minLength: 10, maxLength: 5000 }))
+		content: required(dictionary(markdown({
+
+			minLength: 10,
+			maxLength: 5000
+
+		}), {
+
+			uniqueLang: true,
+			languageIn: languages
+
+		}))
 
 	});
 }
