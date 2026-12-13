@@ -33,12 +33,14 @@ describe("encode", () => {
 
 
 		function update(shape: Lazy<ResourceShape>, state: Resource): SPARQL {
+
 			return encode(createScope(variable), [{
 				request: { entry, shape, state },
 				flake: createFlake(shape),
 				resolve: vi.fn(),
 				reject: vi.fn()
 			}]);
+
 		}
 
 		/**
@@ -58,11 +60,11 @@ describe("encode", () => {
 
 			const matches = retraction(update(Category, { code: "0001", featured: true }));
 
-			// the type edge plus the ten owned properties (`narrower` and `lower` are foreign, so they take no
+			// the type edge plus the eleven owned properties (`narrower` and `lower` are foreign, so they take no
 			// arm), the two-way `broader` edge matching its directions as alternatives inside one arm
 
 			expect(matches).not.toContain("optional {");
-			expect(matches.match(/ union /g)).toHaveLength(11);
+			expect(matches.match(/ union /g)).toHaveLength(12);
 
 		});
 

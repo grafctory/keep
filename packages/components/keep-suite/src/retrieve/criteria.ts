@@ -20,7 +20,7 @@ import type { Criteria } from "@grafctory/qest/model";
 import { beforeAll, describe, expect, it } from "vitest";
 import { lookup, type TestFactory } from "../index.core.js";
 import { collections } from "../toys.core.js";
-import { Categories, Products, Resources, toys, Vendors } from "../toys.js";
+import { base, Categories, Products, Resources, toys, Vendors } from "../toys.js";
 import { catalogue, members } from "./index.js";
 
 
@@ -41,10 +41,12 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 	// the grades ("2020" before "A" by codepoint)
 
 	function certifiedTier(v: undefined | boolean | number | string): number {
+
 		return v === undefined ? 0
 			: typeof v === "boolean" ? 1
 				: typeof v === "number" ? 2
 					: 3;
+
 	}
 
 	function certifiedOrder(
@@ -58,11 +60,13 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 	}
 
 	function scoreOrder(a: undefined | number | string, b: undefined | number | string): number {
+
 		const tier = (s: undefined | number | string): number =>
 			s === undefined ? 0 : typeof s === "number" ? 1 : 2;
 		return tier(a)-tier(b)
 			|| (typeof a === "number" && typeof b === "number" ? a-b : 0)
 			|| (typeof a === "string" && typeof b === "string" ? ascending(a, b) : 0);
+
 	}
 
 
@@ -778,8 +782,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			const precedenceCases: ReadonlyArray<readonly [
 				string,
 				Criteria,
-				(rows: ReadonlyArray<{ condition: string; price: number }>) =>
-					ReadonlyArray<{ condition: string; price: number }>
+				(rows: ReadonlyArray<{ condition: string, price: number }>) =>
+					ReadonlyArray<{ condition: string, price: number }>
 			]> = [
 				[
 					"support multi-key ordering",
@@ -2071,6 +2075,65 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		});
 
+		describe("match on untargeted references — §5.7.3", () => {
+
+			// `Category.matches` declares no target shape, so its options are bare IRIs, possibly outside the dataset
+
+			const external = (cat: typeof categories[number]): readonly string[] =>
+				(cat.matches ?? []).filter(iri => !iri.startsWith(base));
+
+			const matched = lookup(categories, cat => external(cat).length > 1);
+
+			const anyOf = (options: readonly string[]): readonly string[] => categories
+				.filter(cat => options.some(option => cat.matches?.includes(option)))
+				.map(cat => cat.id)
+				.sort();
+
+			const allOf = (options: readonly string[]): readonly string[] => categories
+				.filter(cat => options.every(option => cat.matches?.includes(option)))
+				.map(cat => cat.id)
+				.sort();
+
+			it("should disjunctively match IRIs outside the dataset", factory(async ({ store }) => {
+
+				if ( !matched ) { return; }
+
+				const options = external(matched);
+				const expected = anyOf(options);
+
+				expect(expected.length).toBeLessThan(categories.length); // guard: an ignored `?matches` returns all
+
+				const result = members(await store.lookup({
+					entry: CategoryCatalogue,
+					shape: Categories,
+					model: catalogue({ id: {} }, { "?matches": options })
+				}));
+
+				expect(result?.map(cat => cat.id).sort()).toEqual(expected);
+
+			}));
+
+			it("should conjunctively match IRIs outside the dataset", factory(async ({ store }) => {
+
+				if ( !matched ) { return; }
+
+				const options = external(matched);
+				const expected = allOf(options);
+
+				expect(expected.length).toBeLessThan(anyOf(options).length); // guard: `!` must be narrower than `?`
+
+				const result = members(await store.lookup({
+					entry: CategoryCatalogue,
+					shape: Categories,
+					model: catalogue({ id: {} }, { "!matches": options })
+				}));
+
+				expect(result?.map(cat => cat.id).sort()).toEqual(expected);
+
+			}));
+
+		});
+
 		describe("match through a reverse-only reference — §5.7.3", () => {
 
 			// `Category.lower` is a reverse-only foreign view over the monodirectional `upper` link (upper mirrors
@@ -2078,8 +2141,6 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			// relates to the anchor through `<option> upper <anchor>`, anchor in object position, so the match
 			// must render the reverse predicate direction; a forward-only encoder drops `!lower`, leaving the
 			// collection unfiltered. Exercised from a child: `!lower:[child]` selects the child's parent.
-
-			const CategoryCatalogue2 = "https://data.example.net/categories/";
 
 			it("should disjunctively match a reverse reference (`?` control)", factory(async ({ store }) => {
 
@@ -2090,7 +2151,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				const expected = categories.filter(cat => cat.id === child.broader).map(cat => cat.id).sort();
 
 				const result = members(await store.lookup({
-					entry: CategoryCatalogue2,
+					entry: CategoryCatalogue,
 					shape: Categories,
 					model: catalogue({ id: {} }, { "?lower": [child.id] })
 				}));
@@ -2111,7 +2172,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				expect(expected.length).toBeLessThan(categories.length); // guard: ignored `!lower` returns all
 
 				const result = members(await store.lookup({
-					entry: CategoryCatalogue2,
+					entry: CategoryCatalogue,
 					shape: Categories,
 					model: catalogue({ id: {} }, { "!lower": [child.id] })
 				}));
@@ -2414,7 +2475,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should combine multiple filters", factory(async ({ store }) => {
 
-				const criteria = (p: { price: number; condition: string }) =>
+				const criteria = (p: { price: number, condition: string }) =>
 					p.price >= 10 && p.price <= 50 && p.condition === "new";
 				const expected = products.filter(criteria);
 
@@ -2536,7 +2597,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			// Targets are multi-valued paths (categories, reviews.rating) so the reduction is
 			// material rather than degenerate over a single-valued slot.
 
-			type P = typeof products[number];
+			type P = typeof products[number]
 
 			const ratings = (p: P): readonly number[] => (p.reviews ?? []).map(r => r.rating);
 			const sumRatings = (p: P): number => ratings(p).reduce((sum, r) => sum+r, 0);

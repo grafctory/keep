@@ -23,17 +23,18 @@
  * @module
  */
 
-import { type ResourceShape } from "@grafctory/blue/resource";
+import { getShapeTarget } from "@grafctory/blue/reference";
+import type { ResourceShape } from "@grafctory/blue/resource";
 import { getShapeBranches } from "@grafctory/blue/union";
-import { eager, type Shape } from "@grafctory/blue/value";
-import { type Identifier, isArray, isObject, opt } from "@grafctory/core";
+import type { Shape } from "@grafctory/blue/value";
+import { isArray, isObject, opt } from "@grafctory/core";
 import { unique } from "@grafctory/core/arrays";
 import { isTagRange, matchTag } from "@grafctory/core/language";
 import type { Scope } from "@grafctory/core/scope";
 import { equals } from "@grafctory/core/values";
 import { type Branch, type Drain, type Flake, getFlakeVariant, isModelBranch, isQueryBranch } from "@grafctory/keep-flake";
 import type { Deferred, Detail } from "@grafctory/keep/batching";
-import { type Dictionary, type Reference, type Resource, type Value, type Values } from "@grafctory/qest/state";
+import type { Dictionary, Reference, Resource, Value, Values } from "@grafctory/qest/state";
 import type { Term } from "@grafctory/trio";
 import type { Tuple, Variable } from "@grafctory/wire-sparql";
 import { coalesce, termToReference, termToValue } from "../terms.js";
@@ -47,15 +48,16 @@ import { column, entries, type Schema } from "./schema.js";
  * Properties are read off the {@link Schema | columns} the plan schema declares for them, resolved through the
  * {@link Scope} shared with the encoder. Each property reads the first of its columns that bound:
  *
- *  - a **value** column yields its literal or reference, recursing into a nested embedded or expanded resource;
+ *  - a **value** column reads its literal or reference, recursing into a nested embedded or expanded resource,
+ *    except for a link declaring no target shape, which always decodes to the bare reference it holds;
  *  - a **tagged** column collects the tagged terms across its arm's rows into the tag-keyed dictionary or the
  *    coalesced label the model requests, under the request's language priority;
  *  - a **union** property has one column per requested variant, so the variant needs no term inspection.
  *
- * Properties with no column resolve without the tuples: `id` and `type` come from the entry and the shape, and
- * each multi-valued property is read off the collection the select request materialising it returns, so the
- * decoded resource depends on one select request per such property and the spine runs them; a collection
- * resolving to no content leaves the property out (§4). The decoder issues no request itself.
+ * Properties with no column resolve without the tuples. `id` and `type` come from the entry and the shape. Each
+ * multi-valued property is read off the collection its own select request returns, so the decoded resource depends
+ * on one select request per such property. The decoder issues none of them itself: the spine runs them. A collection
+ * resolving to no content leaves the property out of the decoded resource, rather than surfacing it empty (§4).
  *
  * A `virtual` request reads its own multi-valued properties as virtual collections, gathered by the class their range
  * declares rather than by stored links. Only the top-level resource is virtual: every resource it expands, through a
@@ -80,16 +82,10 @@ export function decode(
 	tuples: readonly Tuple[]
 ): Decoded<Resource> {
 
-	return decodeResource(entry, flake, tuples);
+	return merge(getShapeBranches(flake.range.shape).flatMap(variant =>
+		variant.kind !== "resource" ? [] : [decodeVariant(entry, variant, getFlakeVariant(flake, variant), tuples, virtual)]
+	));
 
-
-	function decodeResource(entry: Reference, flake: Flake, tuples: readonly Tuple[]): Decoded<Resource> {
-
-		return merge(getShapeBranches(flake.range.shape).flatMap(variant =>
-			variant.kind !== "resource" ? [] : [decodeVariant(entry, variant, getFlakeVariant(flake, variant), tuples, virtual)]
-		));
-
-	}
 
 	/**
 	 * Decodes the resource `entry` holds under one variant of its shape, with collections virtual if `virtual` is set.
@@ -114,7 +110,7 @@ export function decode(
 					values => isEmpty(values) ? {} : { [name]: values }
 				)
 
-				: isModelBranch(branch) ? slot(name, decodeProperty(branch, tuples))
+				: isModelBranch(branch) ? map(decodeProperty(branch, tuples), value => value === undefined ? {} : { [name]: value })
 
 					: branch.entry.kind === "id" ? plain({ [name]: entry })
 						: plain(opt(shape.class, clazz => ({ [name]: clazz }), {}));
@@ -124,14 +120,18 @@ export function decode(
 	}
 
 	/**
-	 * The value of a single-valued property: read off the first of its schema columns that bound, a localised
-	 * column as the dictionary or coalesced label the request asks for, any other under the column's variant;
-	 * a property none of whose columns bound in any row resolves to no value and is left out of the resource.
+	 * Decodes a single-valued property from the first of its schema columns that bound in any row.
+	 *
+	 * A localised column resolves to the dictionary or the coalesced label the request asks for, and any other column
+	 * to a value of its own variant. A property with no bound column resolves to no value and is left out.
 	 */
 	function decodeProperty(branch: Branch, tuples: readonly Tuple[]): Decoded<undefined | Values> {
 
 		const present = (schema.get(branch) ?? [])
-			.map(candidate => ({ column: candidate, terms: unique(decodeColumn(column(scope, candidate), tuples), equals) }))
+			.map(candidate => ({
+				column: candidate,
+				terms: unique(tuples.flatMap(tuple => tuple[column(scope, candidate)] ?? []), equals)
+			}))
 			.find(({ terms }) => terms.length > 0);
 
 		return present === undefined ? plain(undefined)
@@ -139,12 +139,12 @@ export function decode(
 					present.column.drain, present.terms,
 					present.column.variant.kind === "dictionary" && present.column.variant.uniqueLang === true
 				))
-				: first(decodeValue(
+				: decodeValue(
 					present.column.variant,
 					entries(present.column), present.column.drain,
 					present.terms,
 					tuples
-				));
+				)[0] ?? plain(undefined);
 
 	}
 
@@ -154,7 +154,7 @@ export function decode(
 		uniqueLang: boolean
 	): string | readonly string[] | Dictionary | undefined {
 
-		const pairs = terms.flatMap((t): readonly { readonly tag: string; readonly text: string }[] =>
+		const pairs = terms.flatMap((t): readonly { readonly tag: string, readonly text: string }[] =>
 			t.kind === "tagged" ? [{ tag: t.language, text: t.text }] : []
 		);
 
@@ -213,9 +213,11 @@ export function decode(
 				// the atomic keeps the bare references; an expanded resource is held as it stands, whatever the
 				// request derives, so its collections are read off its links rather than off the class of their range
 
-				return drain?.form === "template"
-					? references().map(entry => decodeVariant(entry, eager(shape.target), branches, tuples, false))
-					: references().map(plain);
+				const target = drain?.form === "template" ? getShapeTarget(shape) : undefined;
+
+				return references().map(entry => target === undefined ? plain(entry)
+					: decodeVariant(entry, target, branches, tuples, false)
+				);
 
 			case "resource":
 
@@ -233,45 +235,32 @@ export function decode(
 
 
 		function references(): readonly Reference[] {
+
 			return terms.flatMap(term => opt(termToReference(term), entry => [entry], []));
+
 		}
 
 	}
 
 
-	function decodeColumn(variable: Variable, tuples: readonly Tuple[]): readonly Term[] {
-		return tuples.flatMap(tuple => tuple[variable] ?? []);
-	}
-
 	function isEmpty(value: unknown): boolean {
+
 		return value === undefined
 			|| isArray(value, [])
 			|| isObject(value, {});
+
 	}
 
-
-	/**
-	 * The resource slot a decoded property fills, or none for a property resolving to no value.
-	 */
-	function slot(name: Identifier, property: Decoded<undefined | Values>): Decoded<Resource> {
-		return map(property, value => value === undefined ? {} : { [name]: value });
-	}
-
-	/**
-	 * The first of the decoded values of a single-valued property, with the requests it alone depends on; none where
-	 * none of the property's columns bound a value in any row the request was handed.
-	 */
-	function first(values: readonly Decoded<Value>[]): Decoded<undefined | Values> {
-		return values.length === 0 ? plain(undefined) : values[0];
-	}
 
 	/**
 	 * Merges decoded resources into one, depending on every request they depend on.
 	 */
 	function merge(resources: readonly Decoded<Resource>[]): Decoded<Resource> {
+
 		return map(all(resources), resources => resources.reduce<Resource>((merged, resource) =>
 			({ ...merged, ...resource }), {}
 		));
+
 	}
 
 }

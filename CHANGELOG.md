@@ -10,6 +10,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.18.0](https://github.com/grafctory/keep/compare/v0.17.0...HEAD)
 
+### Added
+
+- `@grafctory/keep-sparql` stores and retrieves links declared with no target shape, returning them as bare references
+- `@grafctory/keep-suite` checks that a store keeps links with no target shape to any absolute IRI, returns them as
+  bare references, refuses to expand them and filters on them, over the new sample `Category.matches` link
+
 ## [0.17.0](https://github.com/grafctory/keep/compare/v0.16.0...v0.17.0) - 2026-12-04
 
 ### Added

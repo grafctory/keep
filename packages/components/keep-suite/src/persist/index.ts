@@ -600,6 +600,84 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 			}
 
+			// Category.matches declares no target shape, so it admits IRIs inside and outside the dataset alike
+
+			const matches = [
+				"https://data.example.net/products/AF-001",
+				`https://thesaurus.example.org/concepts/${op}`
+			];
+
+			if ( applies("create") ) {
+
+				it("should persist untargeted references to any absolute IRI", factory(async ({ store, includes }) => {
+
+					const state: State<typeof Category> = {
+						id: "https://data.example.net/categories/9940",
+						type: "https://data.example.net/toys#Category",
+						label: { en: "Test Matched Category" },
+						code: "9940",
+						title: { en: "Test Matched Category" },
+						featured: false,
+						matches,
+						created: "2026-01-01T00:00:00.000Z"
+					};
+
+					await created(store, { entry: state.id, shape: Category, state });
+
+					expect(await includes(state, Category)).toBeTruthy();
+
+				}));
+
+			}
+
+			if ( applies("update", "insert") ) {
+
+				it("should replace untargeted references with any absolute IRI", factory(async ({
+					store,
+					generate,
+					includes,
+					excludes
+				}) => {
+
+					const matched = lookup(categories, c => (c.matches?.length ?? 0) > 0);
+
+					if ( !matched ) { return; }
+
+					const existing = await generate(matched, Category);
+
+					await write(store, op, { entry: existing.id, shape: Category, state: { ...existing, matches } });
+
+					expect(await includes({ id: existing.id, matches }, Category)).toBeTruthy();
+					expect(await excludes({ id: existing.id, matches: existing.matches }, Category)).toBeTruthy();
+
+				}));
+
+			}
+
+			it("should reject with TraceError a relative untargeted reference", factory(async ({ store }) => {
+
+				// validation precedes the existence check, so the rejection holds across create, update and insert
+
+				const code = { create: "9941", update: "9942", insert: "9943" }[op];
+				const id = `https://data.example.net/categories/${code}`;
+
+				await expect(write(store, op, {
+					entry: id,
+					shape: Category,
+					state: {
+						id,
+						type: "https://data.example.net/toys#Category",
+						label: { en: "Relative Matched Category" },
+						code,
+						title: { en: "Relative Matched Category" },
+						featured: false,
+						matches: ["concepts/relative"],
+						created: "2026-01-01T00:00:00.000Z"
+					}
+				})).rejects.toBeInstanceOf(TraceError);
+
+			}));
+
 			if ( applies("update", "insert") ) {
 
 				it("should elide duplicate array elements (set semantics, §4.2)", factory(async ({

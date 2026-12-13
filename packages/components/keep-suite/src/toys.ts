@@ -17,17 +17,17 @@
 /**
  * Toy catalogue sample dataset.
  *
- * Provides the resource shapes and sample data that the conformance suite runs store implementations against. The
- * dataset balances size with feature coverage, exercising cardinality variants, data types, structural patterns and
- * query operations.
+ * Provides the resource shapes and sample data used by the conformance suite to test store implementations. The
+ * dataset stays small while covering cardinality variants, data types, structural patterns and query operations.
  *
- * The dataset contains **62 products**, **11 categories** and **5 vendors**, plus a small **media**
- * pool (image and video resources) wired to one product's `media` gallery.
+ * The dataset contains **62 products**, **11 categories** and **5 vendors**. A small **media** pool of image and video
+ * resources fills the `media` gallery of a single product, leaving every other product without media.
  *
  * **Categories**
  *
  * 11 categories organised in a three-level hierarchy with uneven depth. Four root categories branch into subcategories,
- * with some branches reaching depth 3 and others stopping at depth 1 or 2.
+ * with some branches reaching depth 3 and others stopping at depth 1 or 2. A few categories also match concepts in
+ * external vocabularies, so their links point to resources outside the dataset that no shape describes.
  *
  * @module toys
  */
@@ -113,6 +113,7 @@ export const toys = createNamespace(`${base}toys#`, [
 	"broader",
 	"narrower",
 	"upper",
+	"match",
 
 	// Vendor
 
@@ -197,6 +198,7 @@ export const languages = [
  * {@link languages}, with `label` also admitting the language-neutral `und` tag.
  */
 export function Entity() {
+
 	return resource({
 
 		space: toys,
@@ -237,6 +239,7 @@ export function Entity() {
 		})
 
 	});
+
 }
 
 /**
@@ -245,6 +248,7 @@ export function Entity() {
  * @param member - The resource shape factory for collection members
  */
 export function Catalogue<M extends Lazy<ResourceShape>>(member: M) {
+
 	return resource(Resource, {
 
 		class: toys.Collection
@@ -254,6 +258,7 @@ export function Catalogue<M extends Lazy<ResourceShape>>(member: M) {
 		members: multiple(reference(member), { forward: rdfs.member })
 
 	});
+
 }
 
 
@@ -266,6 +271,7 @@ export function Catalogue<M extends Lazy<ResourceShape>>(member: M) {
  * ({@link Category}, {@link Vendor}, {@link Product}, {@link Image}, {@link Video}) and exercises subtype matching.
  */
 export function Resources() {
+
 	return resource(Catalogue(Resource), {
 
 		class: toys.Collection
@@ -280,6 +286,7 @@ export function Resources() {
 		}))
 
 	});
+
 }
 
 /**
@@ -288,6 +295,7 @@ export function Resources() {
  * Provides identity, type classification, and audit timestamps.
  */
 export function Resource() {
+
 	return resource(Entity, {
 
 		class: toys.Resource
@@ -301,6 +309,7 @@ export function Resource() {
 		updated: optional(timestamp, { hidden: true })
 
 	});
+
 }
 
 
@@ -310,6 +319,7 @@ export function Resource() {
  * Collection endpoint for {@link Category} resources.
  */
 export function Categories() {
+
 	return resource(Catalogue(Category), {
 
 		class: toys.Collection
@@ -324,16 +334,21 @@ export function Categories() {
 		}))
 
 	});
+
 }
 
 /**
  * Hierarchical product classification with localised labels.
  *
- * The `broader` link to the parent category also writes the inverse `narrower` link, which the foreign `narrower`
- * property exposes as a read-only view. The `upper` link writes no inverse, and the foreign `lower` property reads it
- * in the reverse direction.
+ * The `broader` link to the parent category also writes the inverse `narrower` link. The foreign `narrower` property
+ * exposes it as a read-only view. The `upper` link writes no inverse, so the foreign `lower` property reads it in the
+ * reverse direction, listing on each parent category every child whose `upper` link names it.
+ *
+ * The `matches` link declares no target shape. It accepts any absolute IRI, inside or outside the dataset, and is
+ * always retrieved as bare references, since no shape describes the resources they identify.
  */
 export function Category() {
+
 	return resource(Resource, {
 
 		class: toys.Category,
@@ -382,9 +397,14 @@ export function Category() {
 		// monodirectional linking
 
 		upper: optional(reference(Category)),
-		lower: multiple(reference(Category), { foreign: true, reverse: toys.upper })
+		lower: multiple(reference(Category), { foreign: true, reverse: toys.upper }),
+
+		// untargeted linking
+
+		matches: multiple(reference(), { forward: toys.match })
 
 	});
+
 }
 
 
@@ -394,6 +414,7 @@ export function Category() {
  * Collection endpoint for {@link Vendor} resources.
  */
 export function Vendors() {
+
 	return resource(Catalogue(Vendor), {
 
 		class: toys.Collection
@@ -408,6 +429,7 @@ export function Vendors() {
 		}))
 
 	});
+
 }
 
 /**
@@ -417,6 +439,7 @@ export function Vendors() {
  * captive flag cascade-deletes them with the vendor.
  */
 export function Vendor() {
+
 	return resource(Resource, {
 
 		class: toys.Vendor,
@@ -459,6 +482,7 @@ export function Vendor() {
 		products: multiple(reference(Product), { foreign: true, captive: true })
 
 	});
+
 }
 
 /**
@@ -468,10 +492,12 @@ export function Vendor() {
  * datatype alone (§3.3).
  */
 export function Score() {
+
 	return union(
 		decimal({ minInclusive: 0, maxInclusive: 5 }),
 		string({ pattern: /^[A-F]$/ })
 	);
+
 }
 
 /**
@@ -483,12 +509,14 @@ export function Score() {
  * from the gYear variant, so every value singles out exactly one branch (§3.3).
  */
 export function Certified() {
+
 	return union(
 		boolean,
 		decimal({ minInclusive: 0, maxInclusive: 5 }),
 		string({ pattern: /^[A-F]$/ }),
 		year
 	);
+
 }
 
 /**
@@ -500,6 +528,7 @@ export function Certified() {
  * for region names with no determinate language, coalesced only under a priority naming `und` (§6.2).
  */
 export function Origin() {
+
 	return union(
 		dictionary(text(), {
 
@@ -509,6 +538,7 @@ export function Origin() {
 		}),
 		Place
 	);
+
 }
 
 /**
@@ -522,6 +552,7 @@ export function Origin() {
  * undetermined slogan is never read back as a plain string, and is coalesced only under a priority naming `und` (§6.2).
  */
 export function Tagline() {
+
 	return union(
 		string({ minLength: 1, maxLength: 100 }),
 		dictionary(text({
@@ -536,6 +567,7 @@ export function Tagline() {
 
 		})
 	);
+
 }
 
 /**
@@ -546,11 +578,13 @@ export function Tagline() {
  * disjoint from each other, so a stored value singles out its branch by datatype or structure (§3.3).
  */
 export function Address() {
+
 	return union(
 		string({ maxLength: 500 }),
 		PostalAddress,
 		Place
 	);
+
 }
 
 /**
@@ -560,6 +594,7 @@ export function Address() {
  * structurally disjoint from its sibling {@link Place} variant.
  */
 export function PostalAddress() {
+
 	return resource(Entity, {
 
 		class: toys.PostalAddress
@@ -584,6 +619,7 @@ export function PostalAddress() {
 		country: required(string({ maxLength: 100 }))
 
 	});
+
 }
 
 /**
@@ -593,6 +629,7 @@ export function PostalAddress() {
  * structurally disjoint from its sibling {@link PostalAddress} variant.
  */
 export function Place() {
+
 	return resource(Entity, {
 
 		class: toys.Place
@@ -617,6 +654,7 @@ export function Place() {
 		opened: optional(date)
 
 	});
+
 }
 
 /**
@@ -627,12 +665,14 @@ export function Place() {
  * variants are structurally disjoint, so each value singles out exactly one branch (§3.3).
  */
 export function Contacts() {
+
 	return union(
 		email,
 		phone,
 		PostalAddress,
 		Place
 	);
+
 }
 
 
@@ -642,6 +682,7 @@ export function Contacts() {
  * Collection endpoint for {@link Product} resources.
  */
 export function Products() {
+
 	return resource(Catalogue(Product), {
 
 		class: toys.Collection
@@ -656,6 +697,7 @@ export function Products() {
 		}))
 
 	});
+
 }
 
 /**
@@ -664,6 +706,7 @@ export function Products() {
  * Includes structured `reviews`, a required {@link Vendor} reference, and repeatable {@link Category} classifications.
  */
 export function Product() {
+
 	return resource(Resource, {
 
 		class: toys.Product,
@@ -730,6 +773,7 @@ export function Product() {
 		reviews: multiple(Review)
 
 	});
+
 }
 
 /**
@@ -740,10 +784,12 @@ export function Product() {
  * marks them captive, so they are cascade-deleted with the owning product.
  */
 export function Media() {
+
 	return union(
 		reference(Image),
 		reference(Video)
 	);
+
 }
 
 /**
@@ -755,6 +801,7 @@ export function Media() {
  * shared `subject` predicate.
  */
 export function Image() {
+
 	return resource(Resource, {
 
 		class: toys.Image,
@@ -787,6 +834,7 @@ export function Image() {
 		subject: optional(reference(Product))
 
 	});
+
 }
 
 /**
@@ -798,6 +846,7 @@ export function Image() {
  * shared `subject` predicate.
  */
 export function Video() {
+
 	return resource(Resource, {
 
 		class: toys.Video,
@@ -833,6 +882,7 @@ export function Video() {
 		subject: optional(reference(Category))
 
 	});
+
 }
 
 /**
@@ -841,6 +891,7 @@ export function Video() {
  * Embedded resource within {@link Product} capturing author, rating, and localised Markdown review content.
  */
 export function Review() {
+
 	return resource(Entity, {
 
 		class: toys.Review
@@ -882,4 +933,5 @@ export function Review() {
 		}))
 
 	});
+
 }

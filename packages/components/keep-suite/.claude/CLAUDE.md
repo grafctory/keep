@@ -142,6 +142,8 @@ Applies to mutation suites: `create`, `insert`, `update`, `remove`, `delete`.
 	actually written on persist and removed on retract
 - **Foreign references**: tests covering `foreign` references MUST assert that no triples are written or deleted through
 	the foreign slot: the view is read-only and derived from its target property
+- **Untargeted references**: `create`, `insert` and `update` MUST show that a reference slot declaring no target shape
+	(`Category.matches`) stores any absolute IRI, inside or outside the dataset, and rejects a relative one
 - **Captive cascades**: deferred; captive lifecycle tests (independent create / update / delete by own IRI,
 	cascade-delete on captor removal) and cascading captive writes (creation/update/insertion through the captor slot as
 	IRI plus nested state) are tracked in [grafctory/keep#4](https://github.com/grafctory/keep/issues/4) and intentionally
@@ -178,9 +180,11 @@ union, embedded, foreign references) via nested `Template` expansion.
 	`Vendor.tagline`, the folding of alternatives reaching the same variant, rejection of mixed key spaces and of an
 	**unsatisfiable** alternative (one matching no variant, such as a template over a union declaring no nested-resource
 	variant)
-- **Nested reference retrieval**: every reference slot MUST be retrievable both as id-only (via `reference` shape)
-	and as an expanded nested resource (via `resource` shape), covering scalar, multi-valued, and self-referential
-	references, plus multi-level nesting
+- **Nested reference retrieval**: every reference slot declaring a target shape MUST be retrievable both as id-only
+	(via `reference` shape) and as an expanded nested resource (via `resource` shape), covering scalar, multi-valued, and
+	self-referential references, plus multi-level nesting
+- **Untargeted references**: a reference slot declaring no target shape (`Category.matches`) MUST be retrievable as
+	bare ids, IRIs outside the dataset included, and an expanded template over it MUST be rejected
 - **Absence semantics**: retrieval MUST omit the property from results when the underlying slot is absent, at every leaf
 	alike (scalar, array, localised, union): absent slots are never surfaced as empty `[]`/`{}` structures
 - **Localised retrieval**: tests exercising localised text MUST cover both the atomic (the coalesced label, a plain

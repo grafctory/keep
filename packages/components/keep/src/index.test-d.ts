@@ -38,7 +38,8 @@ const Product = resource({
 	name: required(string()),
 
 	vendor: optional(reference(Vendor)),
-	vendors: multiple(reference(Vendor))
+	vendors: multiple(reference(Vendor)),
+	links: multiple(reference())
 
 });
 
@@ -83,6 +84,16 @@ describe("StoreClient", () => {
 					name: { length: {} }
 				}
 			});
+		});
+
+		test("types links with no target shape as bare references", async () => {
+			(client: StoreClient) => expectTypeOf(client.lookup({
+				entry,
+				shape: Product,
+				model: { links: {} }
+			})).resolves.toEqualTypeOf<Optional<{
+				readonly links?: undefined | readonly string[]
+			}>>();
 		});
 
 		test("types the items of a collection by a template consistent with the collected shape, criteria included", async () => {

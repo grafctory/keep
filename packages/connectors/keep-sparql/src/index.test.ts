@@ -59,7 +59,7 @@ import {
 	Vendors,
 	Video
 } from "@grafctory/keep-suite/toys";
-import { type Reference, type Resource } from "@grafctory/qest/state";
+import type { Reference, Resource } from "@grafctory/qest/state";
 import { log } from "@grafctory/tape";
 import { blank, named, rdfs, skolemize, tagged, type Tagged, triple, type Triple, typed } from "@grafctory/trio";
 import { data, description as resource, link, property, resource as about, term } from "@grafctory/trio/builder";
@@ -862,7 +862,7 @@ const rdf = createNamespace("http://www.w3.org/1999/02/22-rdf-syntax-ns#", ["typ
 /**
  * A deeply-partial {@link State} of a toys resource shape, the input form accepted by the `encode*` encoders.
  */
-type Fragment<T extends Lazy<Shape>> = Partial<State<T>>;
+type Fragment<T extends Lazy<Shape>> = Partial<State<T>>
 
 
 /**
@@ -975,7 +975,9 @@ function testSPARQLStore(factory: () => Repository, {
 	// encoder, which mints embedded sub-resources as IRIs, so seeded and store-written data stay indistinguishable
 
 	async function insert(state: readonly Triple[]): Promise<void> {
+
 		await repository.update(`insert data { ${triples(skolemize(state))} }`);
+
 	}
 
 	testStore(immutable({
@@ -1323,10 +1325,12 @@ function testSPARQLStore(factory: () => Repository, {
 /**
  * Encodes a language map as language-tagged literals, the `und` tag included, as the store writes them.
  */
-function text(text: undefined | Some<{ readonly [tag: Tag]: Some<string> }>): readonly Tagged[] {
+function localised(text: undefined | Some<{ readonly [tag: Tag]: Some<string> }>): readonly Tagged[] {
+
 	return some(text).flatMap(text => Object.entries(text).flatMap(([tag, content]) =>
 		some(content).map(value => tagged(value, tag))
 	));
+
 }
 
 /**
@@ -1350,31 +1354,36 @@ function membership(entry: Resource, shape: Lazy<ResourceShape>): readonly Tripl
 }
 
 function encodeCatalogue(catalogue: Fragment<typeof Resources>) {
+
 	return identify(catalogue, Resources, entry => about(entry, id => resource(
 		property(id, rdf.type, catalogue.type && getShapeClass(Resources)),
 		property(id, rdf.type, catalogue.type && getShapeClasses(Resources)),
-		property(id, rdfs.label, text(catalogue.label)),
+		property(id, rdfs.label, localised(catalogue.label)),
 		property(id, toys.created, data(catalogue.created, xsd.dateTime)),
 		property(id, rdfs.member, link(catalogue.members))
 	)));
+
 }
 
 function encodeCategory(category: Fragment<typeof Category>) {
+
 	return identify(category, Category, entry => about(entry, id => resource(
 		property(id, rdf.type, category.type && getShapeClass(Category)),
 		property(id, rdf.type, category.type && getShapeClasses(Category)),
-		property(id, rdfs.label, text(category.label)),
-		property(id, rdfs.comment, text(category.comment)),
+		property(id, rdfs.label, localised(category.label)),
+		property(id, rdfs.comment, localised(category.comment)),
 		property(id, toys.created, data(category.created, xsd.dateTime)),
 		property(id, toys.updated, data(category.updated, xsd.dateTime)),
 		property(id, toys.featured, data(category.featured, xsd.boolean)),
 		property(id, toys.code, data(category.code)),
-		property(id, toys.title, text(category.title)),
-		property(id, toys.description, text(category.description)),
+		property(id, toys.title, localised(category.title)),
+		property(id, toys.description, localised(category.description)),
 		property(id, toys.broader, link(category.broader)),
 		property(link(category.broader), toys.narrower, id),
-		property(id, toys.upper, link(category.broader))
+		property(id, toys.upper, link(category.broader)),
+		property(id, toys.match, link(category.matches))
 	)));
+
 }
 
 
@@ -1383,8 +1392,8 @@ function encodeVendor(vendor: Fragment<typeof Vendor>) {
 	return identify(vendor, Vendor, entry => about(entry, id => resource(
 		property(id, rdf.type, vendor.type && getShapeClass(Vendor)),
 		property(id, rdf.type, vendor.type && getShapeClasses(Vendor)),
-		property(id, rdfs.label, text(vendor.label)),
-		property(id, rdfs.comment, text(vendor.comment)),
+		property(id, rdfs.label, localised(vendor.label)),
+		property(id, rdfs.comment, localised(vendor.comment)),
 		property(id, toys.created, data(vendor.created, xsd.dateTime)),
 		property(id, toys.updated, data(vendor.updated, xsd.dateTime)),
 		property(id, toys.code, data(vendor.code)),
@@ -1398,83 +1407,98 @@ function encodeVendor(vendor: Fragment<typeof Vendor>) {
 		property(id, toys.certified, term(vendor.certified, certified)),
 		property(id, toys.audited, term(vendor.audited, audited)),
 		property(id, toys.origin, isPlace(vendor.origin) ? vendor.origin : [], encodePlace),
-		property(id, toys.origin, isPlace(vendor.origin) ? [] : text(vendor.origin)),
-		property(id, toys.tagline, isString(vendor.tagline) ? data(vendor.tagline) : text(vendor.tagline)),
+		property(id, toys.origin, isPlace(vendor.origin) ? [] : localised(vendor.origin)),
+		property(id, toys.tagline, isString(vendor.tagline) ? data(vendor.tagline) : localised(vendor.tagline)),
 		property(id, toys.address, vendor.address, encodeLocation),
 		property(id, toys.contacts, vendor.contacts, encodeLocation)
 	)));
 
 
 	function score(score: string | number) {
+
 		return typed(score,
 			isString(score) ? undefined : xsd.decimal
 		);
+
 	}
 
 	function certified(certified: Scalar) {
+
 		return typed(certified,
 			isBoolean(certified) ? xsd.boolean
 				: isNumber(certified) ? xsd.decimal
 					: /^[A-F]$/.test(certified) ? undefined
 						: xsd.gYear
 		);
+
 	}
 
 	function audited(audited: boolean | string) {
+
 		return typed(audited,
 			isBoolean(audited) ? xsd.boolean : xsd.date
 		);
+
 	}
 
 	function isPlace(origin: Fragment<typeof Vendor>["origin"]): origin is State<typeof Place> {
+
 		return origin !== undefined && "latitude" in origin;
+
 	}
 
 }
 
 function encodeLocation(location: Fragment<StringShape | typeof PostalAddress | typeof Place>) {
+
 	return isString(location) ? typed(location)
 		: "latitude" in location && location.latitude !== undefined ? encodePlace(location)
 			: "street" in location && location.street !== undefined ? encodePostalAddress(location)
 				: [];
+
 }
 
 function encodePostalAddress(address: Fragment<typeof PostalAddress>) {
+
 	return about(blank(), root => resource(
 		property(root, rdf.type, getShapeClass(PostalAddress)),
 		property(root, rdf.type, getShapeClasses(PostalAddress)),
-		property(root, rdfs.label, text(address.label)),
+		property(root, rdfs.label, localised(address.label)),
 		property(root, toys.street, data(address.street)),
 		property(root, toys.city, data(address.city)),
 		property(root, toys.zip, data(address.zip)),
 		property(root, toys.country, data(address.country))
 	));
+
 }
 
 function encodePlace(place: Fragment<typeof Place>) {
+
 	return about(blank(), root => resource(
 		property(root, rdf.type, getShapeClass(Place)),
 		property(root, rdf.type, getShapeClasses(Place)),
-		property(root, rdfs.label, text(place.label)),
+		property(root, rdfs.label, localised(place.label)),
 		property(root, toys.latitude, data(place.latitude, xsd.decimal)),
 		property(root, toys.longitude, data(place.longitude, xsd.decimal)),
 		property(root, toys.opened, data(place.opened, xsd.date))
 	));
+
 }
 
 
 function encodeProduct(product: Fragment<typeof Product>) {
+
 	return identify(product, Product, entry => about(entry, id => resource(
 		property(id, rdf.type, product.type && getShapeClass(Product)),
 		property(id, rdf.type, product.type && getShapeClasses(Product)),
-		property(id, rdfs.label, text(product.label)),
-		property(id, rdfs.comment, text(product.comment)),
+		property(id, rdfs.label, localised(product.label)),
+		property(id, rdfs.comment, localised(product.comment)),
 		property(id, toys.created, data(product.created, xsd.dateTime)),
 		property(id, toys.updated, data(product.updated, xsd.dateTime)),
 		property(id, toys.sku, data(product.sku)),
-		property(id, toys.name, text(product.name)),
-		property(id, toys.description, text(product.description)),
-		property(id, toys.keywords, text(product.keywords)),
+		property(id, toys.name, localised(product.name)),
+		property(id, toys.description, localised(product.description)),
+		property(id, toys.keywords, localised(product.keywords)),
 		property(id, toys.homepage, data(product.homepage)),
 		property(id, toys.launched, data(product.launched, xsd.date)),
 		property(id, toys.warranty, data(product.warranty, xsd.duration)),
@@ -1490,13 +1514,15 @@ function encodeProduct(product: Fragment<typeof Product>) {
 		property(id, toys.media, link(product.media)),
 		property(id, toys.reviews, product.reviews, encodeReview)
 	)));
+
 }
 
 function encodeImage(image: Fragment<typeof Image>) {
+
 	return identify(image, Image, entry => about(entry, id => resource(
 		property(id, rdf.type, image.type && getShapeClass(Image)),
 		property(id, rdf.type, image.type && getShapeClasses(Image)),
-		property(id, rdfs.label, text(image.label)),
+		property(id, rdfs.label, localised(image.label)),
 		property(id, toys.created, data(image.created, xsd.dateTime)),
 		property(id, toys.updated, data(image.updated, xsd.dateTime)),
 		property(id, toys.url, data(image.url)),
@@ -1505,31 +1531,36 @@ function encodeImage(image: Fragment<typeof Image>) {
 		property(id, toys.caption, data(image.caption)),
 		property(id, toys.subject, link(image.subject))
 	)));
+
 }
 
 function encodeVideo(video: Fragment<typeof Video>) {
+
 	return identify(video, Video, entry => about(entry, id => resource(
 		property(id, rdf.type, video.type && getShapeClass(Video)),
 		property(id, rdf.type, video.type && getShapeClasses(Video)),
-		property(id, rdfs.label, text(video.label)),
+		property(id, rdfs.label, localised(video.label)),
 		property(id, toys.created, data(video.created, xsd.dateTime)),
 		property(id, toys.updated, data(video.updated, xsd.dateTime)),
 		property(id, toys.url, data(video.url)),
 		property(id, toys.duration, data(video.duration, xsd.duration)),
-		property(id, toys.caption, text(video.caption)),
+		property(id, toys.caption, localised(video.caption)),
 		property(id, toys.subject, link(video.subject))
 	)));
+
 }
 
 function encodeReview(review: Fragment<typeof Review>) {
+
 	return about(blank(), root => resource(
 		property(root, rdf.type, getShapeClass(Review)),
 		property(root, rdf.type, getShapeClasses(Review)),
-		property(root, rdfs.label, text(review.label)),
-		property(root, rdfs.comment, text(review.comment)),
+		property(root, rdfs.label, localised(review.label)),
+		property(root, rdfs.comment, localised(review.comment)),
 		property(root, toys.author, data(review.author)),
 		property(root, toys.posted, data(review.posted, xsd.dateTime)),
 		property(root, toys.rating, data(review.rating, xsd.byte)),
-		property(root, toys.content, text(review.content))
+		property(root, toys.content, localised(review.content))
 	));
+
 }

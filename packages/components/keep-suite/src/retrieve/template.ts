@@ -24,9 +24,6 @@ import { Category, Product, Products, Vendor, Vendors } from "../toys.js";
 const { categories, products, vendors } = collections;
 
 
-const withContacts = lookup(vendors, v => (v.contacts?.length ?? 0) > 0);
-
-
 export function testRetrieveTemplate(factory: TestFactory): void {
 
 	const AF001 = lookup(products, { sku: "AF-001" })!;
@@ -313,6 +310,58 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 						const fixture = lookup(fixtures, { code: c.code })!;
 						expect(c.title?.en).toBe(fixture.title.en);
 					});
+
+				}));
+
+			});
+
+			describe("references (untargeted)", () => {
+
+				// Category.matches declares no target shape: its values are bare IRIs, inside or outside the dataset,
+				// and no shape describes the resources they identify
+
+				const matched = lookup(categories, c => (c.matches?.length ?? 0) > 1);
+
+				it("should return untargeted references as array of ids", factory(async ({ store }) => {
+
+					if ( !matched ) { return; }
+
+					const result = await store.lookup({
+						entry: matched.id,
+						shape: Category,
+						model: { matches: {} }
+					});
+
+					expect([...(result?.matches ?? [])].sort()).toEqual([...(matched.matches ?? [])].sort());
+
+				}));
+
+				it("should omit absent untargeted references", factory(async ({ store }) => {
+
+					const unmatched = lookup(categories, c => c.matches === undefined);
+
+					if ( !unmatched ) { return; }
+
+					const result = await store.lookup({
+						entry: unmatched.id,
+						shape: Category,
+						model: { code: {}, matches: {} }
+					});
+
+					expect(result?.code).toBe(unmatched.code);
+					expect(result).not.toHaveProperty("matches");
+
+				}));
+
+				it("should reject an expanded template over untargeted references", factory(async ({ store }) => {
+
+					if ( !matched ) { return; }
+
+					await expect(store.lookup({
+						entry: matched.id,
+						shape: Category,
+						model: { matches: { id: {} } }
+					})).rejects.toBeInstanceOf(RangeError);
 
 				}));
 
@@ -726,6 +775,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 				}));
 
 				it("should detail a multi-valued union via the union shape", factory(async ({ store }) => {
+
+					const withContacts = lookup(vendors, v => (v.contacts?.length ?? 0) > 0);
 
 					if ( !withContacts ) { return; }
 

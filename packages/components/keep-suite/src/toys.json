@@ -184,6 +184,9 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/2000",
+      "matches": [
+        "https://thesaurus.example.org/concepts/puzzles"
+      ],
       "created": "2025-01-15T12:07:51.464Z"
     },
     {
@@ -204,6 +207,10 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/2200",
+      "matches": [
+        "https://thesaurus.example.org/concepts/puzzles",
+        "https://vocabulary.example.com/toys/3d-puzzles"
+      ],
       "created": "2025-01-15T11:27:14.012Z"
     },
     {
@@ -286,6 +293,9 @@
         "it": "Giocattoli di costruzione per il gioco creativo e ingegneristico"
       },
       "featured": true,
+      "matches": [
+        "https://thesaurus.example.org/concepts/construction-toys"
+      ],
       "created": "2025-01-15T09:16:21.640Z"
     }
   ],
