@@ -16,7 +16,9 @@
 
 import { isObject } from "@grafctory/core";
 import { ascending, by, compound, descending, reverse } from "@grafctory/core/order";
+import { TraceError } from "@grafctory/core/trace";
 import type { Criteria } from "@grafctory/qest/model";
+import type { Reference, Resource } from "@grafctory/qest/state";
 import { beforeAll, describe, expect, it } from "vitest";
 import { lookup, type TestFactory } from "../index.core.js";
 import { collections } from "../toys.core.js";
@@ -34,29 +36,23 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 	const VendorCatalogue = "https://data.example.net/vendors/";
 
 
-	// §5.7.5 total-order oracles over the union-typed vendor leaves: undefined first, then by processing type,
-	// then within each type by comparison (§5.7.1); `certified` spans the ladder xsd:boolean < numeric <
-	// xsd:string, where the string tier holds both grade strings and gYear values, a gYear being an opaque
-	// xsd:string rather than a processing type (§3, Appendix A.1.1), so it ranks and compares lexically alongside
-	// the grades ("2020" before "A" by codepoint)
-
-	function certifiedTier(v: undefined | boolean | number | string): number {
-
-		return v === undefined ? 0
-			: typeof v === "boolean" ? 1
-				: typeof v === "number" ? 2
-					: 3;
-
-	}
+	// §5.7.5 total-order oracles over the union-typed vendor leaves: undefined first, then by processing type, then by
+	// comparison within each type (§5.7.1). The `certified` ladder runs xsd:boolean < numeric < xsd:string, and its
+	// string tier holds both grade strings and gYear values. A gYear is an opaque xsd:string rather than a processing
+	// type (§3, Appendix A.1.1), so it ranks and compares lexically alongside the grades ("2020" before "A").
 
 	function certifiedOrder(
 		a: undefined | boolean | number | string,
 		b: undefined | boolean | number | string
 	): number {
-		return certifiedTier(a)-certifiedTier(b)
+
+		const tier = (c: undefined | boolean | number | string): number =>
+			c === undefined ? 0 : typeof c === "boolean" ? 1 : typeof c === "number" ? 2 : 3;
+		return tier(a)-tier(b)
 			|| (typeof a === "boolean" && typeof b === "boolean" ? Number(a)-Number(b) : 0)
 			|| (typeof a === "number" && typeof b === "number" ? a-b : 0)
 			|| (typeof a === "string" && typeof b === "string" ? ascending(a, b) : 0);
+
 	}
 
 	function scoreOrder(a: undefined | number | string, b: undefined | number | string): number {
@@ -66,6 +62,32 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 		return tier(a)-tier(b)
 			|| (typeof a === "number" && typeof b === "number" ? a-b : 0)
 			|| (typeof a === "string" && typeof b === "string" ? ascending(a, b) : 0);
+
+	}
+
+
+	/**
+	 * Asserts that a focus-ranked collection lists every focused sample ahead of every other one.
+	 */
+	function expectFocusedFirst<T extends Resource>(
+		result: readonly { readonly id: Reference }[],
+		pool: readonly T[],
+		focused: (item: T) => boolean
+	): void {
+
+		// fixture invariant: every retrieved id is a sample of the pool
+
+		const samples = result
+			.map(r => lookup(pool, item => item.id === r.id))
+			.filter(sample => sample !== undefined);
+		const flags = samples.map(focused);
+		const focal = pool.filter(focused).length;
+
+		expect(focal).toBeGreaterThan(0);
+		expect(result).toHaveLength(pool.length);
+		expect(samples).toHaveLength(result.length);
+		expect(flags.slice(0, focal).every(Boolean)).toBe(true);
+		expect(flags.slice(focal).some(Boolean)).toBe(false);
 
 	}
 
@@ -152,8 +174,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it(`should filter strings by ${op} under codepoint collation`, factory(async ({ store }) => {
 
-						// §5.7.1: xsd:string targets compare under Unicode codepoint collation; the JS
-						// `<`/`>` operators on the ASCII condition enum match that collation.
+						// §5.7.1: xsd:string targets compare under Unicode codepoint collation, which the JS `<` and
+						// `>` operators reproduce on the ASCII `condition` values of the products
 
 						const expected = products.filter(criteria);
 
@@ -172,9 +194,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should compare boolean targets under false < true ordering", factory(async ({ store }) => {
 
-					// §5.7.1: xsd:boolean is ordered false < true. `featured` is the lone boolean
-					// target and lives on Category, so `<true` selects every category whose value is
-					// strictly less than true, i.e. featured === false.
+					// §5.7.1: xsd:boolean is ordered false < true. `featured` is the lone boolean target and lives on
+					// Category, so `<true` selects exactly the categories whose `featured` flag is false.
 
 					const expected = categories.filter(c => c.featured === false);
 
@@ -193,8 +214,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should exclude resources whose comparison target is absent", factory(async ({ store }) => {
 
-					// §5.7.1: an absent target satisfies no comparison and is excluded, whatever the
-					// bound; the two launched-less products MUST not appear.
+					// §5.7.1: an absent target satisfies no comparison, whatever the bound, so a bound that every
+					// launch date passes still leaves out the two products with no launch date
 
 					const criteria = (p: {
 						launched?: string
@@ -221,8 +242,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					// bound; the filter selects the matching products as a set, without fanning out per
 					// value. A mid-collection document URL is the bound, so only some products match.
 
-					const ref = products[Math.floor(products.length/2)]!;
-					const bound = ref.documents[Math.floor(ref.documents.length/2)]!;
+					const ref = products[Math.floor(products.length/2)];
+					const bound = ref.documents[Math.floor(ref.documents.length/2)];
 
 					const criteria = (p: { documents?: readonly string[] }) => (p.documents ?? []).some(u => u > bound);
 					const expected = products.filter(criteria).map(p => p.id).sort();
@@ -241,10 +262,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should compare through a union variant path (§5.7.1)", factory(async ({ store }) => {
 
-					// §5.7.1 / §5.8: `address.latitude` is declared only on the Place variant of the
-					// union-typed `address` slot, so the bound selects exactly the vendors whose
-					// address resolves through that variant; vendors carrying the string or
-					// PostalAddress variants have no value on the path and never match
+					// §5.7.1 / §5.8: `address.latitude` is declared only on the Place variant of the `address` union,
+					// so the bound selects only the vendors whose address is a Place. A plain-string or a
+					// PostalAddress address has no value on the path, so it can never satisfy the bound.
 
 					const expected = vendors
 						.filter(v => isObject(v.address) && "latitude" in v.address && v.address.latitude > 0)
@@ -267,21 +287,24 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			describe("text search — §5.7.2", () => {
 
-				// §5.7.2: a value matches when it contains every whitespace-separated token as a
-				// case-insensitive *substring*, with token order *not significant*. §A.2.5 rejects
-				// word-prefix matching as non-portable. Shown on the plain-string `aliases` (no
-				// coalescing — the coalesced `~` on a localised target lives in localised.ts, §6).
-				// `aliases` is multi-valued, so a vendor matches existentially when at least one alias
-				// contains every token (§3.2 multi-valued search).
+				// §5.7.2: a value matches when it contains every whitespace-separated token as a case-insensitive
+				// *substring*, in any order; §A.2.5 rejects word-prefix matching as non-portable. The plain-string
+				// `aliases` keeps coalescing out of the test, the coalesced `~` on a localised target being covered in
+				// localised.ts (§6). `aliases` is multi-valued, so a vendor matches when at least one of its aliases
+				// contains every token of the search, as with any other multi-valued target (§3.2).
 
 				const matchSubstrings = (query: string) => (v: { aliases?: readonly string[] }) => {
 
 					const tokens = query.toLowerCase().split(/\s+/).filter(token => token.length > 0);
 
 					return (v.aliases ?? []).some(alias => {
+
 						const haystack = alias.toLowerCase();
+
 						return tokens.every(token => haystack.includes(token));
+
 					});
+
 				};
 
 				const cases = [
@@ -308,6 +331,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 						// regression guard: order-swap and mid-word match under substring semantics but
 						// not under the rejected ordered-word-prefix reading, so the set is non-empty
+
 						expect(expected.length).toBeGreaterThan(0);
 						expect(result?.map(v => v.id).sort()).toEqual(expected.map(v => v.id).sort());
 
@@ -348,9 +372,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should search the string variant of a single union target (§5.7.2)", factory(async ({ store }) => {
 
-					// §5.7.2: `~` applies to every xsd:string branch at once — over the single `address` union
-					// it searches the plain-string variant, the node variants (PostalAddress / Place)
-					// contributing no xsd:string value
+					// §5.7.2: `~` applies to every xsd:string branch at once, so over the `address` union it searches
+					// the plain-string variant, while the node variants contribute no xsd:string value
 
 					const query = "tokyo";
 
@@ -372,8 +395,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should search the coalesced text of a sub-property through a union member (§5.7.2 / §6)", factory(async ({ store }) => {
 
-					// §5.7.2 over §6: crossing the `address` union into the localised `label` sub-property, `~`
-					// targets its coalesced value — an ordinary xsd:string — searched by substring
+					// §5.7.2 over §6: crossing the `address` union into the localised `label` sub-property, `~` targets
+					// its coalesced value, an ordinary xsd:string searched by substring like any other
 
 					const labelUnd = (v: typeof vendors[number]): string | undefined =>
 						isObject(v.address) && "label" in v.address && typeof v.address.label.und === "string"
@@ -460,8 +483,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should filter by root id disjunction", factory(async ({ store }) => {
 
-					const first = products[0]!.id;
-					const second = products[1]!.id;
+					const first = products[0].id;
+					const second = products[1].id;
 
 					const result = members(await store.lookup({
 						entry: Catalogue,
@@ -477,8 +500,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should ignore an empty option set, leaving the collection unconstrained", factory(async ({ store }) => {
 
-					// §5.7.3: by convention under `?` an empty option set carries no options to match
-					// and MUST be ignored, so the collection comes back unconstrained.
+					// §5.7.3: by convention, an empty option set under `?` carries no options to match and MUST be
+					// ignored, so the collection comes back unconstrained, as if the key were absent
 
 					const result = members(await store.lookup({
 						entry: Catalogue,
@@ -494,8 +517,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should accept a single bare option (§5.7.3)", factory(async ({ store }) => {
 
-					// §5.7.3: an option set is a single option, an array of options, or a localised
-					// dictionary map — the bare form matches as a singleton set
+					// §5.7.3: an option set is a single option, an array of options or a localised dictionary map, and
+					// the bare form of a single option matches exactly as a singleton set would
 
 					const criteria = (p: { condition: string }) => p.condition === "new";
 					const expected = products.filter(criteria);
@@ -579,9 +602,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should conjunctively match across a multi-step multi-valued path", factory(async ({ store }) => {
 
-					// §5.7.3 over §5.8.1: the path `categories.code` resolves to the whole set of codes across a
-					// product's categories, so the conjunction holds when every option is carried by some
-					// category, never by one category alone
+					// §5.7.3 over §5.8.1: the path `categories.code` resolves to the set of codes across all
+					// the categories of a product, so the conjunction holds when each option is carried by
+					// some category, without requiring a single category to carry every option.
 
 					const category1100 = lookup(categories, { code: "1100" });
 					const category1110 = lookup(categories, { code: "1110" });
@@ -609,8 +632,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should select unset values with a null option", factory(async ({ store }) => {
 
-					// §5.7.3: under `!` every option must hold, so `[null]` selects resources whose target
-					// is unset (discount absent).
+					// §5.7.3: under `!` every option must hold, so `[null]` selects the resources whose target is
+					// unset, here the products carrying no discount at all in their stored state
 
 					const criteria = (p: { discount?: number }) => p.discount === undefined;
 					const expected = products.filter(criteria);
@@ -630,8 +653,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should ignore an empty option set, leaving the collection unconstrained", factory(async ({ store }) => {
 
-					// §5.7.3: the empty-set convention holds under `!` as under `?`: no options to
-					// match, so the collection is left unconstrained.
+					// §5.7.3: the empty-set convention holds under `!` as under `?`, so with no options to match the
+					// collection is left unconstrained, exactly as if the key were absent from the query
 
 					const result = members(await store.lookup({
 						entry: Catalogue,
@@ -664,8 +687,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				it("should satisfy only a singleton set on a single-valued target (§5.7.3)", factory(async ({ store }) => {
 
-					// §5.7.3: a single-valued target satisfies only a single-element set — one stored
-					// value cannot equal two distinct options
+					// §5.7.3: a single-valued target satisfies only a single-element set, since one stored value cannot
+					// equal two distinct options at once, so the two-option conjunction selects no product
 
 					const result = members(await store.lookup({
 						entry: Catalogue,
@@ -734,9 +757,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should order an optional entry undefined-first", factory(async ({ store }) => {
 
-				// §5.7.5: the sort order is total with undefined first; the two launched-less
-				// products MUST lead, then the rest ascending by date (ISO dates collate
-				// chronologically, matching codepoint order).
+				// §5.7.5: the sort order is total with undefined first, so the two products with no launch date MUST
+				// lead, followed by the rest ascending by date, since ISO dates collate chronologically
 
 				const result = members(await store.lookup({
 					entry: Catalogue,
@@ -823,8 +845,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should ignore a zero sort key (§5.7.5)", factory(async ({ store }) => {
 
-				// §5.7.5: zero is ignored, so the key adds no ordering constraint and the
-				// collection comes back complete, as if unsorted
+				// §5.7.5: zero is ignored, so the key adds no ordering constraint and the whole collection comes back
 
 				const result = members(await store.lookup({
 					entry: Catalogue,
@@ -883,10 +904,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should reverse the whole total order on a descending union-typed key", factory(async ({ store }) => {
 
-				// §5.7.5: a negative order traverses the same total order in reverse — the xsd:string
-				// tier first, then numeric, xsd:boolean, with undefined last (the total order places
-				// undefined lowest; A.2.3 relies on engines sorting it lowest natively, with no
-				// direction-specific clause)
+				// §5.7.5: a negative order traverses the same total order in reverse: the xsd:string tier first, then
+				// numeric and xsd:boolean, with undefined last. The total order places undefined lowest, and A.2.3
+				// relies on engines sorting it lowest natively, with no clause specific to the sort direction.
 
 				const expected = [...vendors]
 					.sort(reverse(by(v => v.certified, certifiedOrder)))
@@ -904,10 +924,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should keep a union key's tier and value adjacent under multi-key precedence", factory(async ({ store }) => {
 
-				// §5.7.5: a lower-precedence key applies only after the union-typed primary key's
-				// full total order, tier and value alike; the numeric scores disagree with the code
-				// order, so a secondary key leaking between the tier and the value would reorder
-				// the numeric tier here
+				// §5.7.5: a lower-precedence key applies only after the full total order of the union-typed primary
+				// key, tier and value alike. The numeric scores disagree with the code order, so a secondary key
+				// leaking in between the tier and the value would reorder the numeric tier here.
 
 				const expected = [...vendors]
 					.sort(compound(by(v => v.score, scoreOrder), by(v => v.code)))
@@ -925,8 +944,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should keep page boundaries stable across processing-type tiers", factory(async ({ store }) => {
 
-				// §5.7.6 over §5.7.5: slicing a union-ordered collection respects the same total
-				// order; this page crosses the numeric/xsd:string tier boundary
+				// §5.7.6 over §5.7.5: slicing a union-ordered collection respects the same total order, and this page
+				// crosses the boundary between the numeric and the xsd:string tiers of that order
 
 				const expected = [...vendors]
 					.sort(by(v => v.score, scoreOrder))
@@ -947,10 +966,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("union-typed matching — §5.7", () => {
 
-			// Per-branch matching over the union-typed Vendor.score (variants: decimal, grade string):
-			// admissibility is anchored on the option/bound type versus the declared variants — an
-			// option or bound matching no variant is rejected; otherwise each value matches in its own
-			// branch's regime, other branches contributing no match (§5.7 preamble).
+			// per-branch matching over the union-typed Vendor.score (decimal or grade string): an option or bound is
+			// admitted only if its type matches one of the declared variants, and is rejected otherwise. Each value
+			// then matches in the regime of its own branch, the other branches contributing none (§5.7 preamble).
 
 			it("should reject an option matching no declared variant", factory(async ({ store }) => {
 
@@ -958,16 +976,15 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					entry: VendorCatalogue,
 					shape: Vendors,
 					model: catalogue({ id: {} }, { "?score": [true] })
-				})).rejects.toThrow();
+				})).rejects.toBeInstanceOf(TraceError);
 
 			}));
 
 			it("should accept a null option as typeless and select absent values", factory(async ({ store }) => {
 
-				// blue Unions (constraint operands and text search): a bound or option over a union
-				// follows the state rule (exactly one branch), EXCEPT a `null` option, which is
-				// typeless and exempt: it is not rejected as matching no variant but selects
-				// resources whose union-typed value is absent.
+				// blue Unions (constraint operands and text search): a bound or option over a union follows the state
+				// rule and must match exactly one branch. A `null` option is the exception: it is typeless, so it is
+				// never rejected as matching no variant and selects the resources whose union-typed value is absent.
 
 				const expected = vendors.filter(v => v.score === undefined).map(v => v.id).sort();
 
@@ -1024,9 +1041,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should match a temporal union variant by a single-valued option", factory(async ({ store }) => {
 
-				// `audited` is union(boolean, date); the date variant is the sole string-representable member,
-				// so a date option targets it unambiguously and must resolve as xsd:date — the union leaf's
-				// per-variant term typing, term-sensitive where boolean/numeric options are value-masked
+				// `audited` is union(boolean, date), and its date variant is the sole string-representable member. A
+				// date option thus targets it unambiguously, and must resolve as xsd:date, since the union leaf types
+				// its terms per variant and is term-sensitive where value equality masks boolean and numeric options.
 
 				const expected = vendors.filter(v => v.audited === "2023-06-15").map(v => v.id).sort();
 
@@ -1063,8 +1080,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should compare the temporal variant of a union leaf by a date bound", factory(async ({ store }) => {
 
-				// §5.7.1: a date bound resolves in the date variant of `audited`; term-sensitive, so the
-				// bound must be typed xsd:date, not a plain string
+				// §5.7.1: a date bound resolves in the date variant of `audited`, which is term-sensitive, so the bound
+				// must be typed xsd:date rather than passed to the store as a plain string literal
 
 				const expected = vendors
 					.filter(v => typeof v.audited === "string" && v.audited >= "2023-06-15")
@@ -1104,7 +1121,6 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				// last under the id tiebreaker rather than passing spuriously off the id order
 
 				const focus = "2020-03-10";
-				const focal = vendors.filter(v => v.audited === focus).length;
 
 				const result = members(await store.lookup({
 					entry: VendorCatalogue,
@@ -1112,30 +1128,29 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					model: catalogue({ id: {} }, { "+audited": [focus] })
 				})) ?? [];
 
-				// fixture invariant: every retrieved id is a sample vendor, and the focal date is the id-last one
-				const flags = result.map(r => lookup(vendors, { id: r.id })!.audited === focus);
+				// fixture invariant: the focal date is the id-last one
 
-				expect(focal).toBeGreaterThan(0);
 				expect(vendors[vendors.length-1]?.audited).toBe(focus);
-				expect(result).toHaveLength(vendors.length);
-				expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-				expect(flags.slice(focal).some(Boolean)).toBe(false);
+				expectFocusedFirst(result, vendors, v => v.audited === focus);
 
 			}));
 
 			it("should order a union leaf across boolean and temporal tiers", factory(async ({ store }) => {
 
-				// §5.7.5: a bare union leaf orders undefined-first, then by processing type — the `audited`
-				// union spans xsd:boolean and a real temporal (xsd:date), exercising the temporal tier that
-				// the opaque-gYear `certified` sort does not
+				// §5.7.5: a bare union leaf orders undefined first, then by processing type. The `audited` union spans
+				// xsd:boolean and a real temporal type (xsd:date), so it exercises the temporal tier of the order,
+				// which the `certified` sort never reaches, since it ranks its gYear values as opaque xsd:string.
 
-				const auditedOrder = (a: undefined | boolean | string, b: undefined | boolean | string): number => {
+				function auditedOrder(a: undefined | boolean | string, b: undefined | boolean | string): number {
+
 					const tier = (x: undefined | boolean | string): number =>
 						x === undefined ? 0 : typeof x === "boolean" ? 1 : 2;
+
 					return tier(a)-tier(b)
 						|| (typeof a === "boolean" && typeof b === "boolean" ? Number(a)-Number(b) : 0)
 						|| (typeof a === "string" && typeof b === "string" ? ascending(a, b) : 0);
-				};
+
+				}
 
 				const expected = [...vendors]
 					.sort(compound(by(v => v.audited, auditedOrder), by(v => v.id)))
@@ -1195,13 +1210,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					model: catalogue({ id: {} }, { "+score": [grade] })
 				})) ?? [];
 
-				// fixture invariant: every retrieved id is a sample vendor
-				const flags = result.map(r => lookup(vendors, { id: r.id })!.score === grade);
-				const focal = vendors.filter(v => v.score === grade).length;
-
-				expect(result).toHaveLength(vendors.length);
-				expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-				expect(flags.slice(focal).some(Boolean)).toBe(false);
+				expectFocusedFirst(result, vendors, v => v.score === grade);
 
 			}));
 
@@ -1230,9 +1239,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should not match a substring carried only by a node branch", factory(async ({ store }) => {
 
-				// blue Unions: the non-string branches do not support `~`. A token present only in a
-				// node-branch entry (a PostalAddress `city`) but in no email or phone contact filters
-				// no branch, so the union-typed `~contacts` search returns nothing.
+				// blue Unions: the non-string branches do not support `~`. A token present only in a node-branch entry
+				// (a PostalAddress `city`) but in no email or phone contact filters no branch, so the `~contacts`
+				// search over the union returns nothing, not even the vendor holding the city.
 
 				const token = "nürnberg";
 
@@ -1243,6 +1252,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					typeof c === "string" && c.toLowerCase().includes(token)));
 
 				// fixture guard: the token must live in a node branch but in no string branch
+
 				if ( !inNode || inString ) { return; }
 
 				const result = members(await store.lookup({
@@ -1259,13 +1269,13 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("union-crossing paths — §5.7", () => {
 
-			// Criteria operators over a path that crosses a union: either stepping THROUGH a union
-			// member into a variant sub-property (`address.city` / `address.latitude` / `address.label`),
-			// or landing on a union-typed leaf through an intermediate reference step (`vendor.score` /
-			// `vendor.certified`). Both route the operand off a nested-branch anchor carrying the crossed
-			// variant's own `Range` — the arm the direct-leaf matching/order suites, which anchor the
-			// union owner as the entry resource, never reach. Each option operator is exercised across
-			// every feasible option type and both single- and multi-valued option sets (§5.7.3).
+			// criteria operators over a path that crosses a union: either stepping THROUGH a union member
+			// into a variant sub-property (`address.city` / `address.latitude` / `address.label`), or landing
+			// on a union-typed leaf through an intermediate reference step (`vendor.score` /
+			// `vendor.certified`). Both route the operand off a nested-branch anchor carrying the own `Range`
+			// of the crossed variant. The direct-leaf matching and order suites anchor the union owner as the
+			// entry resource, so they never reach this arm. Each option operator is exercised across every
+			// feasible option type and both single- and multi-valued option sets (§5.7.3).
 
 			const vendorOf = (p: { readonly vendor: string }) => lookup(vendors, { id: p.vendor });
 
@@ -1286,10 +1296,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			describe("through a union member", () => {
 
-				// §5.7 over §5.5: the path steps through the union-typed `address` slot into a variant's
-				// own sub-property, present only on vendors whose address resolves through that variant —
-				// `city` on the PostalAddress branch, `latitude` on the Place branch, `label` (localised)
-				// on both node branches. Vendors carrying another branch (or no address) never match.
+				// §5.7 over §5.5: the path steps through the union-typed `address` slot into the own sub-property of a
+				// variant, present only on vendors whose address resolves through that variant: `city` on the
+				// PostalAddress branch, `latitude` on the Place branch, and the localised `label` on both node
+				// branches. Vendors carrying another branch, or no address at all, never match.
 
 				describe("comparison — §5.7.1", () => {
 
@@ -1297,24 +1307,39 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 						string, Criteria, (v: typeof vendors[number]) => boolean
 					]> = [
 						[">", { ">address.latitude": 0 }, v => {
+
 							const l = latitudeOf(v);
+
 							return l !== undefined && l > 0;
+
 						}],
 						["<", { "<address.latitude": 50 }, v => {
+
 							const l = latitudeOf(v);
+
 							return l !== undefined && l < 50;
+
 						}],
 						[">=", { ">=address.latitude": 40.758 }, v => {
+
 							const l = latitudeOf(v);
+
 							return l !== undefined && l >= 40.758;
+
 						}],
 						["string >=", { ">=address.city": "F" }, v => {
+
 							const c = cityOf(v);
+
 							return c !== undefined && c >= "F";
+
 						}],
 						["string <", { "<address.city": "G" }, v => {
+
 							const c = cityOf(v);
+
 							return c !== undefined && c < "G";
+
 						}]
 					];
 
@@ -1342,9 +1367,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				describe("ordering — §5.7.5", () => {
 
-					// undefined first, then the present values in comparison order; the vendors lacking the
-					// bearing variant (or an address entirely) form the leading undefined block, ordered
-					// among themselves by the deterministic id tiebreaker (§5.7.6)
+					// undefined first, then the present values in comparison order; the vendors lacking the variant
+					// that bears the value, or any address at all, form the leading undefined block, ordered among
+					// themselves by the deterministic id tiebreaker of the processor, as §5.7.6 requires
 
 					const cityOrder = (a: string | undefined, b: string | undefined): number =>
 						(a === undefined ? 0 : 1)-(b === undefined ? 0 : 1)
@@ -1369,10 +1394,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it("should place undefined last on a descending string sub-property", factory(async ({ store }) => {
 
-						// §5.7.5 / A.2.3: `undefined` is the lowest tier of the total order and participates in
-						// the sort direction, so a descending key reverses the whole order — present cities
-						// descending, then the absent-city vendors last (mirroring the descending union-typed
-						// key, and the "sorts lowest natively" backend mapping)
+						// §5.7.5 / A.2.3: `undefined` is the lowest tier of the total order and follows the sort
+						// direction, so a descending key reverses the whole order: present cities descending, then the
+						// vendors with no city last. This mirrors the descending union-typed key, and the backend
+						// mapping that sorts undefined lowest natively, with no clause specific to the direction.
 
 						const expected = [...vendors]
 							.sort(compound(
@@ -1449,9 +1474,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it("should match a temporal sub-property by a single-valued option", factory(async ({ store }) => {
 
-						// §5.7.3: `Place.opened` is an xsd:date sub-property reached through the `address` union
-						// member — a term-sensitive operand (unlike the value-equality-masked city/latitude),
-						// so a date option must resolve as xsd:date, not a plain string
+						// §5.7.3: `Place.opened` is an xsd:date property reached through the `address` union. Unlike
+						// city and latitude, which value equality masks, it is a term-sensitive operand, so a date
+						// option must resolve as xsd:date rather than as a plain string, or it would match nothing.
 
 						const expected = vendors.filter(v => openedOf(v) === "2018-06-01").map(v => v.id).sort();
 
@@ -1469,9 +1494,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it("should match a localised sub-property by a single-string Dictionary-map option", factory(async ({ store }) => {
 
-						// §5.7.3 over §6: a Dictionary-map option matches by tagged-value equality — the und entry
-						// matches stored und-tagged labels; `address.label` is localised text on both node
-						// variants, reached through the `address` union member
+						// §5.7.3 over §6: a Dictionary-map option matches by tagged-value equality, so its und entry
+						// matches stored und-tagged labels. `address.label` is localised text on both node variants,
+						// reached through the `address` union whichever of the two variants holds it.
 
 						const expected = vendors.filter(v => addressLabelOf(v) === "Nürnberg, Germany").map(v => v.id).sort();
 
@@ -1489,8 +1514,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it("should match a localised sub-property by an array-valued Dictionary-map option", factory(async ({ store }) => {
 
-						// §5.7.3: an array-per-tag Dictionary-map option is an existential set — a resource matches
-						// when its und-tagged label equals any listed value
+						// §5.7.3: an array-per-tag Dictionary-map option is an existential set, so a resource matches
+						// when its und-tagged label equals any of the values listed under the tag
 
 						const expected = vendors
 							.filter(v => addressLabelOf(v) === "Nürnberg, Germany" || addressLabelOf(v) === "Firenze, Italy")
@@ -1512,9 +1537,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 					it("should select absent values on a variant sub-property by a null option", factory(async ({ store }) => {
 
-						// §5.7.3: a null option is typeless and selects resources whose path value is absent —
-						// every vendor whose address does not resolve through the city-bearing PostalAddress
-						// branch (a Place, a plain string, or no address at all)
+						// §5.7.3: a null option is typeless and selects the resources whose path value is absent, here
+						// every vendor whose address is not a PostalAddress: a Place, a plain string or no address
 
 						const expected = vendors.filter(v => cityOf(v) === undefined).map(v => v.id).sort();
 
@@ -1596,14 +1620,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 							model: catalogue({ id: {} }, { "+address.city": ["Nürnberg"] })
 						})) ?? [];
 
-						// fixture invariant: every retrieved id is a sample vendor
-						const flags = result.map(r => cityOf(lookup(vendors, { id: r.id })!) === "Nürnberg");
-						const focal = vendors.filter(v => cityOf(v) === "Nürnberg").length;
-
-						expect(focal).toBeGreaterThan(0);
-						expect(result).toHaveLength(vendors.length);
-						expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-						expect(flags.slice(focal).some(Boolean)).toBe(false);
+						expectFocusedFirst(result, vendors, v => cityOf(v) === "Nürnberg");
 
 					}));
 
@@ -1615,14 +1632,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 							model: catalogue({ id: {} }, { "+address.label": { und: "Nürnberg, Germany" } })
 						})) ?? [];
 
-						// fixture invariant: every retrieved id is a sample vendor
-						const flags = result.map(r => addressLabelOf(lookup(vendors, { id: r.id })!) === "Nürnberg, Germany");
-						const focal = vendors.filter(v => addressLabelOf(v) === "Nürnberg, Germany").length;
-
-						expect(focal).toBeGreaterThan(0);
-						expect(result).toHaveLength(vendors.length);
-						expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-						expect(flags.slice(focal).some(Boolean)).toBe(false);
+						expectFocusedFirst(result, vendors, v => addressLabelOf(v) === "Nürnberg, Germany");
 
 					}));
 
@@ -1633,19 +1643,22 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			describe("onto a union leaf", () => {
 
-				// The path steps through the required `vendor` reference and lands on the union-typed
-				// `score` / `certified` leaf — a genuine union `Range` reached off a nested-branch
-				// anchor, with no transform to collapse it (unlike expression.ts "path traversing a
-				// union", which always carries a pipe). §5.7 per-branch semantics then apply: a typed
-				// bound or option resolves in its own variant, other branches contributing no match.
+				// the path steps through the required `vendor` reference and lands on the union-typed `score`
+				// / `certified` leaf, a genuine union `Range` reached off a nested-branch anchor. No
+				// transform collapses it, unlike the expression.ts "path traversing a union" case, which
+				// always carries a pipe. §5.7 per-branch semantics then apply: a typed bound or option
+				// resolves in its own variant, the other branches contributing no match at all.
 
 				describe("comparison — §5.7.1", () => {
 
 					it("should compare only the numeric branch through a union-valued path", factory(async ({ store }) => {
 
 						const criteria = (p: typeof products[number]): boolean => {
+
 							const s = vendorOf(p)?.score;
+
 							return typeof s === "number" && s > 3;
+
 						};
 						const expected = products.filter(criteria).map(p => p.id).sort();
 
@@ -1664,8 +1677,11 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					it("should compare only the string branch through a union-valued path", factory(async ({ store }) => {
 
 						const criteria = (p: typeof products[number]): boolean => {
+
 							const s = vendorOf(p)?.score;
+
 							return typeof s === "string" && s >= "B";
+
 						};
 						const expected = products.filter(criteria).map(p => p.id).sort();
 
@@ -1906,14 +1922,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 							model: catalogue({ id: {} }, { "+vendor.score": ["A"] })
 						})) ?? [];
 
-						// fixture invariant: every retrieved id is a sample product
-						const flags = result.map(r => vendorOf(lookup(products, { id: r.id })!)?.score === "A");
-						const focal = products.filter(p => vendorOf(p)?.score === "A").length;
-
-						expect(focal).toBeGreaterThan(0);
-						expect(result).toHaveLength(products.length);
-						expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-						expect(flags.slice(focal).some(Boolean)).toBe(false);
+						expectFocusedFirst(result, products, p => vendorOf(p)?.score === "A");
 
 					}));
 
@@ -1925,14 +1934,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 							model: catalogue({ id: {} }, { "+vendor.certified": [true] })
 						})) ?? [];
 
-						// fixture invariant: every retrieved id is a sample product
-						const flags = result.map(r => vendorOf(lookup(products, { id: r.id })!)?.certified === true);
-						const focal = products.filter(p => vendorOf(p)?.certified === true).length;
-
-						expect(focal).toBeGreaterThan(0);
-						expect(result).toHaveLength(products.length);
-						expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-						expect(flags.slice(focal).some(Boolean)).toBe(false);
+						expectFocusedFirst(result, products, p => vendorOf(p)?.certified === true);
 
 					}));
 
@@ -1944,10 +1946,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("conjunctive match over a computed multi-valued path — §5.7.3", () => {
 
-			// §5.7.3 (index.md:1136): `"!expression": options` requires every option to equal at least one
-			// expression value. Over a multi-valued computed path — `abs:reviews.rating` fans one value per
-			// review — the conjunction must hold across the whole computed value set: a product qualifies only
-			// when every listed rating is carried by some review, not merely one of them (which would be `?`).
+			// §5.7.3: `"!expression": options` requires every option to equal at least one expression value. Over a
+			// multi-valued computed path such as `abs:reviews.rating`, which fans out one value per review, the
+			// conjunction must hold across the whole computed value set. A product qualifies only when every listed
+			// rating is carried by some review, not merely one of them, which would be `?`.
 
 			const ratingsOf = (p: typeof products[number]): readonly number[] =>
 				(p.reviews ?? []).map(r => r.rating);
@@ -1958,8 +1960,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					.filter(p => ratingsOf(p).includes(4) && ratingsOf(p).includes(5))
 					.map(p => p.id).sort();
 
-				// fixture guard: the conjunction must be strictly narrower than the disjunction, else the test
-				// cannot tell `!` from `?`
+				// fixture guard: the conjunction must be strictly narrower than the disjunction to tell `!` from `?`
+
 				const disjunctive = products.filter(p => ratingsOf(p).includes(4) || ratingsOf(p).includes(5));
 
 				expect(expected.length).toBeGreaterThan(0);
@@ -1979,10 +1981,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("conjunctive match over an aggregate — §5.7.3", () => {
 
-			// §5.7.3: `!expression` requires every option to equal at least one expression value. A per-item
-			// aggregate reduces to a single value, so a two-option conjunction over distinct values is
-			// unsatisfiable — no product's max review rating can be both 4 and 5 at once. The disjunctive
-			// `isIn` currently used for aggregate `!` wrongly admits products whose max rating is 4 or 5.
+			// §5.7.3: `!expression` requires every option to equal at least one expression value. A per-item aggregate
+			// reduces to a single value, so a two-option conjunction over distinct values is unsatisfiable: no product
+			// has a max review rating of both 4 and 5. A disjunctive reading, admitting the products whose max rating
+			// is either 4 or 5, thus fails the test, as it returns a non-empty collection.
 
 			const maxRatingOf = (p: typeof products[number]): number =>
 				(p.reviews ?? []).reduce((max, r) => Math.max(max, r.rating), Number.NEGATIVE_INFINITY);
@@ -1990,7 +1992,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			it("should require every option to equal the aggregate value", factory(async ({ store }) => {
 
 				// fixture guard: the disjunction is non-empty, so a passing (empty) result is meaningful
+
 				const disjunctive = products.filter(p => maxRatingOf(p) === 4 || maxRatingOf(p) === 5);
+
 				expect(disjunctive.length).toBeGreaterThan(0);
 
 				const result = members(await store.lookup({
@@ -2050,6 +2054,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				expect(products.length).toBeGreaterThan(0); // guard: an ignored `!type` returns the whole collection
 
 				// no product is also a Category, so the conjunction over both types selects nothing
+
 				const result = members(await store.lookup({
 					entry: Catalogue,
 					shape: Products,
@@ -2063,6 +2068,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			it("should disjunctively match by type (`?` control)", factory(async ({ store }) => {
 
 				// control that `any` already handles `type`: no product is a Category, so `?type` selects none
+
 				const result = members(await store.lookup({
 					entry: Catalogue,
 					shape: Products,
@@ -2136,19 +2142,19 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("match through a reverse-only reference — §5.7.3", () => {
 
-			// `Category.lower` is a reverse-only foreign view over the monodirectional `upper` link (upper mirrors
-			// broader): a category's `lower` are the categories whose `upper` points at it. A `!`/`?` option
-			// relates to the anchor through `<option> upper <anchor>`, anchor in object position, so the match
-			// must render the reverse predicate direction; a forward-only encoder drops `!lower`, leaving the
-			// collection unfiltered. Exercised from a child: `!lower:[child]` selects the child's parent.
+			// `Category.lower` is a reverse-only foreign view over the monodirectional `upper` link: the `lower` of a
+			// category are the categories whose `upper` points at it. A `!` or `?` option relates to the anchor through
+			// `<option> upper <anchor>`, with the anchor in object position. The match must thus follow the reverse
+			// predicate direction, or `!lower` would leave the collection unfiltered. Exercised from a child,
+			// `!lower:[child]` selects the parent of the child and no other category at all.
 
 			it("should disjunctively match a reverse reference (`?` control)", factory(async ({ store }) => {
 
-				const child = categories.find(cat => cat.broader !== undefined);
+				const child = lookup(categories, cat => cat.upper !== undefined);
 
-				if ( child?.broader === undefined ) { return; }
+				if ( child?.upper === undefined ) { return; }
 
-				const expected = categories.filter(cat => cat.id === child.broader).map(cat => cat.id).sort();
+				const expected = categories.filter(cat => cat.id === child.upper).map(cat => cat.id).sort();
 
 				const result = members(await store.lookup({
 					entry: CategoryCatalogue,
@@ -2162,11 +2168,11 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should conjunctively match a reverse reference", factory(async ({ store }) => {
 
-				const child = categories.find(cat => cat.broader !== undefined);
+				const child = lookup(categories, cat => cat.upper !== undefined);
 
-				if ( child?.broader === undefined ) { return; }
+				if ( child?.upper === undefined ) { return; }
 
-				const expected = categories.filter(cat => cat.id === child.broader).map(cat => cat.id).sort();
+				const expected = categories.filter(cat => cat.id === child.upper).map(cat => cat.id).sort();
 
 				expect(expected.length).toBeGreaterThan(0);
 				expect(expected.length).toBeLessThan(categories.length); // guard: ignored `!lower` returns all
@@ -2185,11 +2191,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("transformed-path operand typing — §5.7 × §5.8", () => {
 
-			// A transform stage drops the operand's effective type (the encoder threads no shape into a
-			// staged constraint), so a term-sensitive operand is typed value-driven and mistyped. Numeric
-			// transforms are masked by SPARQL value-equality; a temporal transform (min/max over the
-			// single-valued Product.launched date) is not, so `!`/`+` over it must currently fail. The
-			// compare/`?` witnesses live in expression.ts; these close the `!` and `+` operators.
+			// a transform stage must carry the operand's effective type through, or a term-sensitive operand is
+			// typed by its value and mistyped. Numeric transforms are masked by value equality; a temporal
+			// transform (min over the single-valued Product.launched date) is not, so `!`/`+` over it witness the
+			// typing. The compare/`?` witnesses live in expression.ts; these close the `!` and `+` operators.
 
 			it("should conjunctively match a temporal-valued transform", factory(async ({ store }) => {
 
@@ -2217,21 +2222,13 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				if ( target === undefined ) { return; }
 
-				const focal = products.filter(p => p.launched === target).length;
-
 				const result = members(await store.lookup({
 					entry: Catalogue,
 					shape: Products,
 					model: catalogue({ id: {} }, { "+min:launched": [target] })
 				})) ?? [];
 
-				// fixture invariant: every retrieved id is a sample product
-				const flags = result.map(r => lookup(products, { id: r.id })!.launched === target);
-
-				expect(focal).toBeGreaterThan(0);
-				expect(result).toHaveLength(products.length);
-				expect(flags.slice(0, focal).every(Boolean)).toBe(true);
-				expect(flags.slice(focal).some(Boolean)).toBe(false);
+				expectFocusedFirst(result, products, p => p.launched === target);
 
 			}));
 
@@ -2241,9 +2238,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should rank the focused option group first (§5.7.4)", factory(async ({ store }) => {
 
-				// §5.7.4: resources whose value is in the option set rank first; the rest keep their
-				// order. The focused "refurbished" group MUST form the leading block: every leading
-				// row matches and none appears after a non-match.
+				// §5.7.4: resources whose value is in the option set rank first, and the rest keep their order. The
+				// focused "refurbished" group MUST form the leading block, so every leading row matches, and no
+				// matching row appears after a non-matching row anywhere in the returned collection.
 
 				const result = members(await store.lookup({
 					entry: Catalogue,
@@ -2287,8 +2284,8 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			it("should rank absent values first with a null option (§5.7.4)", factory(async ({ store }) => {
 
-				// §5.7.4: a null option ranks resources whose value is absent first; the discount-less
-				// products form the leading block.
+				// §5.7.4: a null option ranks first the resources whose value is absent, so the products carrying no
+				// discount form the leading block of the collection, ahead of every discounted product
 
 				const result = members(await store.lookup({
 					entry: Catalogue,
@@ -2338,8 +2335,10 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 			it("should support combined offset/limit with explicit zeros treated as no pagination",
 				factory(async ({ store }) => {
 
-					// Per `Criteria` docs (`resource.ts` @/#): "zero is ignored" for both operators.
-					// Combined coverage: bounded slice, beyond-set offset, default range, zero-edge.
+					// §5.7.6: zero is ignored for both operators. The combined coverage spans a bounded slice, an
+					// offset beyond the set, the default range and the zero edge of each operator.
+
+					const cheapest = products.map(p => p.price).sort(ascending).slice(0, 5);
 
 					const bounded = members(await store.lookup({
 						entry: Catalogue,
@@ -2383,18 +2382,18 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 						})
 					}));
 
-					expect(bounded?.length ?? 0).toBeLessThanOrEqual(5);
+					expect(bounded?.map(p => p.price)).toEqual(cheapest);
 					expect(beyond ?? []).toHaveLength(0);
-					expect(unlimited?.length ?? 0).toBeGreaterThanOrEqual(limited?.length ?? 0);
+					expect(limited).toHaveLength(cheapest.length);
+					expect(unlimited).toHaveLength(products.length);
 					expect(zeros).toHaveLength(products.length);
 
 				}));
 
 			it("should return the contiguous next page for a non-zero offset", factory(async ({ store }) => {
 
-				// §5.7.6: the processor extends `^` with a deterministic tiebreaker for a total,
-				// stable order, so the offset window is the genuine next page: disjoint from page 1
-				// and contiguous with it over the same fully-ordered set.
+				// §5.7.6: the processor extends `^` with a deterministic tiebreaker for a total, stable order, so the
+				// offset window is the genuine next page, disjoint from page 1 and contiguous with it
 
 				const page = (offset: number) => store.lookup({
 					entry: Catalogue,
@@ -2438,9 +2437,12 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				// each limited member is whole — all its documents, not a single fanned row's worth
 
 				sliced.forEach(member => {
+
 					const product = lookup(products, { id: member.id });
-					if ( product === undefined ) { return; }
-					expect([...(member.documents ?? [])].sort()).toEqual([...product.documents].sort());
+
+					expect(product).toBeDefined();
+					expect([...(member.documents ?? [])].sort()).toEqual([...(product?.documents ?? [])].sort());
+
 				});
 
 			}));
@@ -2509,6 +2511,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 				const prices = result?.map(p => p.price) ?? [];
 
+				expect(result).toHaveLength(products.filter(criteria).length);
 				expect(result?.every(criteria)).toBe(true);
 				expect(prices).toEqual([...prices].sort(ascending));
 
@@ -2527,11 +2530,9 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					})
 				}));
 
-				const prices = result?.map(p => p.price) ?? [];
+				const expected = products.map(p => p.price).filter(price => price >= 10).sort(ascending).slice(0, 3);
 
-				expect(result?.length ?? 0).toBeLessThanOrEqual(3);
-				expect(result?.every(p => p.price >= 10)).toBe(true);
-				expect(prices).toEqual([...prices].sort(ascending));
+				expect(result?.map(p => p.price)).toEqual(expected);
 
 			}));
 
@@ -2581,7 +2582,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 					entry: Catalogue,
 					shape: Products,
 					model: catalogue({ id: {} }, selection)
-				})).rejects.toThrow();
+				})).rejects.toBeInstanceOf(TraceError);
 
 			})());
 
@@ -2589,13 +2590,11 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 		describe("aggregation — ungrouped per-item reduction — §5.8.2.1", () => {
 
-			// §5.8.2.1: a pure selection carries no projection, so the query is ungrouped. An
-			// aggregate constraint then reduces over the values its path gathers from each item
-			// under evaluation (§5.8.1), and the items are filtered, sorted, or ranked by that
-			// per-item value. It is never a single collection-wide scalar, and a selection never
-			// groups (grouping is fixed by the projection alone, exercised in projection.ts).
-			// Targets are multi-valued paths (categories, reviews.rating) so the reduction is
-			// material rather than degenerate over a single-valued slot.
+			// §5.8.2.1: a pure selection carries no projection, so the query is ungrouped. An aggregate constraint then
+			// reduces over the values its path gathers from each item under evaluation (§5.8.1). The items are
+			// filtered, sorted or ranked by that per-item value, never by a single collection-wide scalar. A selection
+			// never groups, since the projection alone fixes grouping, as projection.ts exercises. The targets are
+			// multi-valued paths (categories, reviews.rating), so the reduction is material.
 
 			type P = typeof products[number]
 
@@ -2617,18 +2616,27 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 						p => sumRatings(p) >= 8],
 					["min over a multi-valued path", { ">=min:reviews.rating": 4 },
 						p => {
+
 							const m = minRatings(p);
+
 							return m !== undefined && m >= 4;
+
 						}],
 					["max over a multi-valued path", { ">=max:reviews.rating": 5 },
 						p => {
+
 							const m = maxRatings(p);
+
 							return m !== undefined && m >= 5;
+
 						}],
 					["avg over a multi-valued path", { ">=avg:reviews.rating": 4 },
 						p => {
+
 							const a = avgRatings(p);
+
 							return a !== undefined && a >= 4;
+
 						}]
 				];
 
@@ -2646,6 +2654,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 						// regression guard: a per-item reduction selects a proper non-empty subset,
 						// unlike the old whole-collection scalar that kept or dropped every item together
+
 						expect(expected.length).toBeGreaterThan(0);
 						expect(expected.length).toBeLessThan(products.length);
 						expect(result?.map(p => p.id).sort()).toEqual(expected.map(p => p.id).sort());
@@ -2696,12 +2705,12 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 
 			describe("sorting", () => {
 
-				// §5.7.5 total order, undefined first; ties may fall either way under the
-				// processor's deterministic tiebreaker, so the per-item value sequence is asserted
-				// non-decreasing rather than pinned to a single permutation. The oracle is built by
-				// partition rather than by comparator: Array.prototype.sort hoists undefined
-				// elements to the END regardless of the comparator, which would silently invert
-				// the undefined-first placement the spec mandates.
+				// §5.7.5 total order, undefined first; ties may fall either way under the deterministic tiebreaker of
+				// the processor, so the sequence of per-item values is asserted non-decreasing rather than pinned to a
+				// single permutation. The oracle is built by partition rather than by comparator, since
+				// Array.prototype.sort moves undefined elements to the END whatever the comparator, which would
+				// silently invert the undefined-first placement that §5.7.5 mandates for the total order.
+
 				const ascAgg = (values: readonly (undefined | number)[]): readonly (undefined | number)[] => [
 					...values.filter(v => v === undefined),
 					...values.flatMap(v => v === undefined ? [] : [v]).sort(ascending)
@@ -2726,9 +2735,12 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 						})) ?? [];
 
 						// fixture invariant: every retrieved id is a sample product
-						const values = result.map(r => value(lookup(products, { id: r.id })!));
+
+						const samples = result.flatMap(r => lookup(products, { id: r.id }) ?? []);
+						const values = samples.map(p => value(p));
 
 						expect(result).toHaveLength(products.length);
+						expect(samples).toHaveLength(result.length);
 						expect(values).toEqual(ascAgg(values));
 
 					}));
@@ -2738,8 +2750,7 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 				it("should window items ordered by a per-item reduction (§5.7.6)", factory(async ({ store }) => {
 
 					// §5.7.6 over §5.8.2.1: the window applies to the items ordered by their own reduced value, so a
-					// descending count with a limit yields the most-categorised products, every one of them above
-					// the count of any product left out
+					// descending count with a limit yields the most-categorised products, none below one left out
 
 					const limit = 3;
 
@@ -2749,11 +2760,13 @@ export function testRetrieveCriteria(factory: TestFactory): void {
 						model: catalogue({ id: {} }, { "^count:categories": -1, "#": limit })
 					})) ?? [];
 
-					const counts = result.map(r => lookup(products, { id: r.id })!.categories.length);
+					const samples = result.flatMap(r => lookup(products, { id: r.id }) ?? []);
+					const counts = samples.map(p => p.categories.length);
 					const floor = Math.min(...counts);
 					const left = products.filter(p => !result.some(r => r.id === p.id)).map(p => p.categories.length);
 
 					expect(result).toHaveLength(limit);
+					expect(samples).toHaveLength(result.length);
 					expect(counts).toEqual([...counts].sort(descending));
 					expect(left.every(n => n <= floor)).toBe(true);
 

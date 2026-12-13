@@ -341,8 +341,8 @@ export function Categories() {
  * Hierarchical product classification with localised labels.
  *
  * The `broader` link to the parent category also writes the inverse `narrower` link. The foreign `narrower` property
- * exposes it as a read-only view. The `upper` link writes no inverse, so the foreign `lower` property reads it in the
- * reverse direction, listing on each parent category every child whose `upper` link names it.
+ * exposes it as a read-only view. The `upper` link writes no inverse. The foreign `lower` property reads it backwards
+ * instead, and lists on each category the children whose `upper` link names it.
  *
  * The `matches` link declares no target shape. It accepts any absolute IRI, inside or outside the dataset, and is
  * always retrieved as bare references, since no shape describes the resources they identify.
@@ -435,8 +435,7 @@ export function Vendors() {
 /**
  * Product suppliers with contact information and certification records.
  *
- * The foreign `products` property provides read-only access to the products referencing the vendor, and its
- * captive flag cascade-deletes them with the vendor.
+ * The foreign, captive `products` property lists the products referencing the vendor and deletes them with it.
  */
 export function Vendor() {
 
@@ -488,8 +487,7 @@ export function Vendor() {
 /**
  * Rating union for `Vendor.score`: a bounded decimal rating or a letter-grade string.
  *
- * The decimal and string variants are storage-class disjoint, so a stored value singles out its branch by
- * datatype alone (§3.3).
+ * The decimal and string variants differ in storage class, so a stored value singles out its branch by datatype (§3.3).
  */
 export function Score() {
 
@@ -501,8 +499,7 @@ export function Score() {
 }
 
 /**
- * Certification union for `Vendor.certified`: a boolean flag, a bounded decimal rating, a letter-grade string,
- * or a gYear.
+ * Certification union for `Vendor.certified`: a boolean flag, a decimal rating, a letter-grade string or a gYear.
  *
  * Spans the `xsd:boolean`, `numeric` and `xsd:string` tiers of the §5.7.5 sort order: a gYear is not a processing
  * type, so it ranks as an opaque `xsd:string` (§3). The grade pattern keeps the string variant lexically disjoint
@@ -545,7 +542,7 @@ export function Origin() {
  * Tagline union for `Vendor.tagline`: a plain string or a localised text.
  *
  * A two-natured property, after the §4.3 modelling of content with or without a localised form: a vendor carries a
- * single untranslated slogan or a set of translations. The string and text variants are told apart by wire form, a plain
+ * single untranslated slogan or its translations. The string and text variants are told apart by wire form, a plain
  * string matching the string variant and a dictionary the text variant (§3.1). An atomic alternative returns either
  * slogan as a plain string, the localised one as its coalesced label (§3.2). A locale alternative returns only the
  * localised slogans, as dictionaries (§5.5). The text variant admits `und` entries of its own, which stay text: an
@@ -571,11 +568,10 @@ export function Tagline() {
 }
 
 /**
- * Location union for `Vendor.address`: a plain string, a structured {@link PostalAddress}, or a geolocated
- * {@link Place}.
+ * Location union for `Vendor.address`: a plain string, a {@link PostalAddress} or a {@link Place}.
  *
- * The literal variant is storage-class disjoint from the two node variants, which are in turn structurally
- * disjoint from each other, so a stored value singles out its branch by datatype or structure (§3.3).
+ * The string variant differs in storage class from the two node variants. The node variants differ from each other in
+ * structure. A stored value thus singles out its branch by datatype or by structure (§3.3).
  */
 export function Address() {
 
@@ -590,8 +586,8 @@ export function Address() {
 /**
  * Structured postal address for vendor locations.
  *
- * Embedded resource used as a union variant for `Vendor.address` and `Vendor.contacts`,
- * structurally disjoint from its sibling {@link Place} variant.
+ * Embedded variant of the `Vendor.address` and `Vendor.contacts` unions, disjoint in structure from its sibling
+ * {@link Place} variant, which carries geographic coordinates rather than a street address.
  */
 export function PostalAddress() {
 
@@ -625,8 +621,8 @@ export function PostalAddress() {
 /**
  * Geolocated place for vendor locations, after the schema.org `Place` modelling.
  *
- * Embedded resource used as a union variant for `Vendor.address`, `Vendor.contacts` and `Vendor.origin`,
- * structurally disjoint from its sibling {@link PostalAddress} variant.
+ * Embedded variant of the `Vendor.address`, `Vendor.contacts` and `Vendor.origin` unions, disjoint in structure from
+ * its sibling {@link PostalAddress} variant, which carries a street address rather than coordinates.
  */
 export function Place() {
 
@@ -658,11 +654,10 @@ export function Place() {
 }
 
 /**
- * Contact union for `Vendor.contacts`: an `email` or `phone` string, a structured {@link PostalAddress}, or a
- * geolocated {@link Place}.
+ * Contact union for `Vendor.contacts`: an `email` or `phone` string, a {@link PostalAddress} or a {@link Place}.
  *
- * The email and phone variants share the string storage class but carry disjoint patterns; the two node
- * variants are structurally disjoint, so each value singles out exactly one branch (§3.3).
+ * The email and phone variants share the string storage class but carry disjoint patterns. The two node variants
+ * differ in structure. Each value thus singles out exactly one branch, by pattern or by structure (§3.3).
  */
 export function Contacts() {
 
@@ -779,9 +774,10 @@ export function Product() {
 /**
  * Media union for `Product.media`: a captive {@link Image} or {@link Video} reference.
  *
- * Both variants share the reference storage class but carry disjoint IRI patterns, so a stored reference
- * singles out its branch by target-identifier pattern (§3.3). The declaring {@link Product} `media` property
- * marks them captive, so they are cascade-deleted with the owning product.
+ * Both variants are references and share a storage class. Their IRI patterns are disjoint, so a stored reference
+ * singles out its branch by matching its identifier against the pattern of each variant (§3.3).
+ *
+ * The {@link Product} `media` property marks both captive, so they are deleted with the owning product.
  */
 export function Media() {
 
@@ -795,10 +791,10 @@ export function Media() {
 /**
  * Image media resource.
  *
- * A reference variant of the {@link Product} `media` gallery union, discriminated from its sibling
- * {@link Video} variant by a disjoint IRI `pattern` (`/media/images/{code}` versus `/media/videos/{code}`).
- * Its `subject` reaches a {@link Product}, diverging from `Video.subject` (a {@link Category}) under the
- * shared `subject` predicate.
+ * A reference variant of the {@link Product} `media` gallery union, told apart from its sibling {@link Video} variant
+ * by a disjoint IRI `pattern` (`/media/images/{code}` versus `/media/videos/{code}`).
+ *
+ * Its `subject` reaches a {@link Product}, while `Video.subject` reaches a {@link Category} under the same predicate.
  */
 export function Image() {
 
@@ -826,9 +822,8 @@ export function Image() {
 		width: required(integer),
 		height: required(integer),
 
-		// `caption` is a plain string here but a localised text on the sibling Video variant, so a path
-		// crossing the Media union (`media.caption`) resolves to a heterogeneous `[string, dictionary]` range —
-		// the range-level string/dictionary mix a declared property cannot express (blue `Range` note)
+		// `caption` is a plain string here but a localised text on the sibling Video variant, so the `media.caption`
+		// path across the Media union reaches a mixed `[string, dictionary]` range (see the blue `Range` note)
 
 		caption: optional(string({ maxLength: 200 })),
 		subject: optional(reference(Product))
@@ -840,10 +835,10 @@ export function Image() {
 /**
  * Video media resource.
  *
- * A reference variant of the {@link Product} `media` gallery union, discriminated from its sibling
- * {@link Image} variant by a disjoint IRI `pattern` (`/media/videos/{code}` versus `/media/images/{code}`).
- * Its `subject` reaches a {@link Category}, diverging from `Image.subject` (a {@link Product}) under the
- * shared `subject` predicate.
+ * A reference variant of the {@link Product} `media` gallery union, told apart from its sibling {@link Image} variant
+ * by a disjoint IRI `pattern` (`/media/videos/{code}` versus `/media/images/{code}`).
+ *
+ * Its `subject` reaches a {@link Category}, while `Image.subject` reaches a {@link Product} under the same predicate.
  */
 export function Video() {
 
@@ -870,8 +865,7 @@ export function Video() {
 		url: required(url),
 		duration: required(duration),
 
-		// localised counterpart of the plain-string `Image.caption`, diverging string vs dictionary under the
-		// shared `caption` predicate so `media.caption` reaches both kinds across the Media union
+		// localised counterpart of the plain-string `Image.caption`, so `media.caption` reaches both kinds
 
 		caption: optional(dictionary(text(), {
 

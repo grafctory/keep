@@ -43,22 +43,23 @@ const { categories, vendors, products } = collections;
  */
 function write(store: StoreClient, op: "create" | "update" | "insert", { entry, shape, state }: {
 
-	readonly entry: Reference;
-	readonly shape: Lazy<ResourceShape>;
-	readonly state: Resource;
+	readonly entry: Reference
+	readonly shape: Lazy<ResourceShape>
+	readonly state: Resource
 
 }): Promise<Optional<Reference>> {
+
 	return op === "create" ? created(store, { entry, shape, state })
 		: store[op]({ entry, shape, state: loose(state) });
+
 }
 
 
 /**
  * Asserts that none of the given embedded items remain under a captor in the store.
  *
- * Probes each item scoped to its captor (`includes({ id, [slot]: [item] }, shape)`), so an identical embedded resource
- * under a different captor cannot mask a real removal. Confirms that embedded children and cascaded references are
- * gone.
+ * Probes each item scoped to its captor, so an identical embedded resource under a different captor cannot mask a real
+ * removal. Confirms that embedded children and cascaded references are gone from their captor.
  */
 async function expectAbsent(
 	includes: TestTools["includes"],
@@ -78,11 +79,9 @@ async function expectAbsent(
 /**
  * Shared body for the `create`, `insert` and `update` persist conformance suites.
  *
- * The three operations share storage semantics for forward and reverse triple writes, embedded resource handling
- * and union variant encoding, but differ on the return-value contract (new vs existing resource handling),
- * absence-semantics applicability (`create` is exempt, since a full state at creation time has nothing to retract)
- * and op-specific link-semantics scenarios. Branching on `op` is confined to the `contract` block and to scenario
- * registration filters that gate inapplicable cases per op.
+ * The three operations share storage semantics for forward and reverse triple writes, embedded resources and union
+ * variants. They differ on the return value for new and existing resources, and on link-semantics scenarios. Absence
+ * semantics apply to `insert` and `update` only, since a full state at creation time has nothing to retract.
  */
 export function testPersistWrite(op: "create" | "update" | "insert", factory: TestFactory): void {
 
@@ -181,9 +180,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 			it("should reject with RangeError a state id differing from the entry", factory(async ({ store }) => {
 
-				// the entry identifies the target; a state carrying a different id contradicts it and is rejected
-				// rather than silently resolved either way: for a creation, the target is the collection, which the
-				// stated id has to be nested under
+				// the entry identifies the target, so a state carrying a different id is rejected rather than silently
+				// resolved either way; for a creation, the stated id must be nested under the target collection
 
 				const code = { create: "MISMATCH-001", update: "MISMATCH-002", insert: "MISMATCH-003" }[op];
 				const state = testProduct(code, "Mismatched Id Product");
@@ -388,7 +386,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 				it.each([
 					[`${verb} as undefined`, undefined],
-					[`${verb} as empty array`, [] as readonly string[]]
+					[`${verb} as empty array`, []]
 				])("should remove scalar slot when %s", (_form, empty) => factory(async ({
 					store,
 					generate,
@@ -466,9 +464,15 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					includes
 				}) => {
 
-					const existing = await generate(products[0], Product);
+					const withReviews = lookup(products, p => !!p.reviews?.length);
 
-					const oldReviews = existing.reviews!;
+					if ( !withReviews ) { return; }
+
+					const existing = await generate(withReviews, Product);
+
+					const oldReviews = existing.reviews;
+
+					if ( !oldReviews ) { return; }
 
 					const state = op === "insert"
 						? {
@@ -508,7 +512,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				}));
 
 				it.each([
-					[`${op === "insert" ? "inserted" : "updated"} with empty array`, [] as readonly Resource[]],
+					[`${op === "insert" ? "inserted" : "updated"} with empty array`, []],
 					[`${op === "insert" ? "inserted" : "updated"} as undefined`, undefined]
 				])("should clear embedded resources when %s", (_form, empty) => factory(async ({
 					store,
@@ -522,7 +526,9 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 					const existing = await generate(withReviews, Product);
 
-					const reviews = existing.reviews!;
+					const reviews = existing.reviews;
+
+					if ( !reviews ) { return; }
 
 					const state: Resource = { ...existing, reviews: empty };
 
@@ -540,8 +546,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					includes
 				}) => {
 
-					// Empty `{}` element in a multi-valued embedded slot must be dropped at persist time
-					// per data-structure guideline (empty nested resource as element → element dropped)
+					// an empty `{}` element in a multi-valued embedded slot is dropped at persist time
 
 					const existing = await generate(products[0], Product);
 
@@ -579,15 +584,14 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 				it.each([
 					["undefined", undefined],
-					["empty array", [] as readonly string[]]
+					["empty array", []]
 				])("should reject a required array slot cleared to %s", (_form, empty) => factory(async ({
 					store,
 					generate
 				}) => {
 
-					// `categories` is required (min 1); clearing the slot leaves it empty, violating cardinality
-					// and surfacing as TraceError at validation time. Validation precedes the existence check,
-					// so the rejection holds for update and insert alike
+					// clearing the required `categories` slot breaks its cardinality, which validation reports as a
+					// TraceError ahead of the existence check, so the rejection holds for update and insert alike
 
 					const existing = await generate(products[0], Product);
 
@@ -686,8 +690,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					includes
 				}) => {
 
-					// §4.2: arrays follow set semantics — duplicate values are ignored, so the
-					// persisted state equals the deduplicated set
+					// §4.2: arrays follow set semantics, so the persisted state equals the deduplicated set
 
 					const sample = lookup(vendors, v => (v.aliases?.length ?? 0) > 0);
 
@@ -713,15 +716,14 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					includes
 				}) => {
 
-					const withReviews = lookup(products, p => {
-						const { reviews } = p;
-						return reviews !== undefined && reviews.length >= 2;
-					});
+					const withReviews = lookup(products, p => (p.reviews?.length ?? 0) >= 2);
 
 					if ( !withReviews ) { return; }
 
 					const existing = await generate(withReviews, Product);
-					const oldReviews = existing.reviews!;
+					const oldReviews = existing.reviews;
+
+					if ( !oldReviews ) { return; }
 
 					const state = {
 						...existing,
@@ -738,7 +740,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 				it.each([
 					["updated as undefined", undefined],
-					["updated as empty array", [] as readonly string[]]
+					["updated as empty array", []]
 				])("should remove array slot when %s", (_form, empty) => factory(async ({
 					store,
 					generate,
@@ -814,8 +816,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				["an over-length value", "x".repeat(201), 5]
 			])("should reject a localised value breaking its content shape with %s", (_label, name, n) => factory(async ({ store }) => {
 
-				// a dictionary holds every string under every tag to its content shape: `Product.name` is
-				// single-line plain text of at most 200 characters
+				// every string under every tag is held to the content shape of `Product.name`, single-line text
 
 				const code = `TXT-${{ create: 1, update: 2, insert: 3 }[op]}0${n}`;
 				const sample = testProduct(code, "Content Shape Product");
@@ -829,16 +830,16 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 			it("should reject a mixed scalar/array localised map (§4.3)", factory(async ({ store }) => {
 
-				// §4.3: within a single dictionary map values are uniformly scalar or uniformly array;
-				// mixed content is rejected
+				// §4.3: the values of a dictionary map are all scalars or all arrays, so a mix is rejected
 
 				const code = { create: "MIX-001", update: "MIX-002", insert: "MIX-003" }[op];
 				const sample = testProduct(code, "Mixed Map Product");
 
 				const state: Resource = {
 					...sample,
-					// ;(cast) negative-test payload — a §4.3-violating mixed map, deliberately outside the Localised
-					// type
+
+					// ;(cast) negative-test payload: a §4.3-violating mixed map, outside the Localised type
+
 					description: {
 						en: "Long enough english description",
 						de: ["Long enough german description"]
@@ -852,9 +853,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 			it("should reject an empty tag entry on a single-string-per-tag map (§4.3)", factory(async ({ store }) => {
 
-				// §4: an empty array stands as a tag's value only where the per-tag shape is an array per tag;
-				// a property fixing a single string per tag holds the entry malformed, the empty map being the
-				// form a localised value carrying no content is stated in
+				// §4: an empty array is a valid tag value only on an array-per-tag property; a property fixing a
+				// single string per tag holds it malformed, and states a localised value with no content as `{}`
 
 				const code = { create: "TAG-001", update: "TAG-002", insert: "TAG-003" }[op];
 				const sample = testProduct(code, "Empty Entry Product");
@@ -873,7 +873,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				it.each([
 					[`${verb} as undefined`, undefined],
 					[`${verb} as empty object`, {}],
-					[`${verb} as empty ${op === "insert" ? "array shorthand" : "array"}`, [] as readonly string[]]
+					[`${verb} as empty ${op === "insert" ? "array shorthand" : "array"}`, []]
 				])("should remove localised slot when %s", (_form, empty) => factory(async ({
 					store,
 					generate,
@@ -906,8 +906,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					excludes
 				}) => {
 
-					// §4: an empty array is dropped where it stands as a tag's value, so a map whose every entry
-					// is empty carries no content and leaves the owning property omitted
+					// §4: an empty array is dropped as a tag value, so a map holding only empty entries carries no
+					// content at all, and the owning property is left out of the stored state as if omitted
 
 					const withKeywords = lookup(products, p => !!p.keywords?.length);
 
@@ -982,38 +982,37 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 			 * Per-op union test row.
 			 *
 			 * The `value` entry decides whether the test sets the union slot to a new value, clears it, or leaves it
-			 * untouched (insert upsert preservation). The `expected` entry captures any persist-time normalisation
-			 * (for example, empty-element drop) applied to the slot value.
+			 * untouched (insert upsert preservation). The `expected` entry states the slot value once normalised at
+			 * persist time, for example with the empty elements of a multi-valued slot dropped.
 			 */
 			interface UnionCase {
-				readonly label: string;
-				readonly applicable: ReadonlyArray<"create" | "update" | "insert">;
-				readonly slot: "address" | "contacts" | "score" | "certified" | "origin" | "tagline";
+				readonly label: string
+				readonly applicable: ReadonlyArray<"create" | "update" | "insert">
+				readonly slot: "address" | "contacts" | "score" | "certified" | "origin" | "tagline"
 				/**
 				 * Vendor sample picker (insert/update); ignored on create.
 				 */
-				readonly pick?: (v: Resource) => boolean;
+				readonly pick?: (v: Resource) => boolean
 				/**
 				 * Identifier seed for create's standalone state.
 				 */
-				readonly code?: string;
+				readonly code?: string
 				/**
-				 * Slot value to persist; `"preserve"` means leave the existing slot alone (insert upsert),
-				 * `undefined` means explicitly clear the slot.
+				 * Slot value to persist, `undefined` to clear it, or `"preserve"` to leave it alone (insert upsert).
 				 */
-				readonly value: Resource[string] | "preserve";
+				readonly value: Resource[string] | "preserve"
 				/**
 				 * Persist-time normalised slot value used in the `includes` probe (defaults to `value`).
 				 */
-				readonly expected?: Resource[string];
+				readonly expected?: Resource[string]
 			}
 
-			// branch row content per op so case-table values reflect each op's intended scenario
-			// while keeping `applicable` filters drive the registered test set
+			// row content may branch on the op to fit its scenario; the `applicable` filters pick the tests registered
 
 			const cases: readonly UnionCase[] = [
 
 				// single-valued slot — primitive variant (create + insert)
+
 				{
 					label: op === "create"
 						? "primitive variants in flat encoding"
@@ -1026,6 +1025,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// single-valued slot — embedded variant (create + insert)
+
 				{
 					label: op === "create"
 						? "embedded variants in flat encoding"
@@ -1038,6 +1038,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// multi-valued slot — primitives only
+
 				{
 					label: op === "create"
 						? "primitives-only multi-valued unions"
@@ -1059,6 +1060,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// multi-valued slot — embeddeds only
+
 				{
 					label: op === "create"
 						? "embeddeds-only multi-valued unions"
@@ -1077,6 +1079,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// multi-valued slot — mixed primitives and embeddeds
+
 				{
 					label: op === "create"
 						? "mixed-variant multi-valued unions"
@@ -1105,6 +1108,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// multi-valued slot — empty `{}` element gets dropped at persist time
+
 				{
 					label: op === "create"
 						? "drop empty union elements from multi-valued slot"
@@ -1128,6 +1132,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// single-valued slot — variant switches (insert + update)
+
 				{
 					label: op === "insert"
 						? "switch single-valued union from primitive to embedded"
@@ -1149,6 +1154,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// single-valued slot — absence (insert + update)
+
 				{
 					label: op === "insert"
 						? "remove single-valued union when inserted as undefined"
@@ -1171,6 +1177,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 				},
 
 				// multi-valued slot — absence (insert + update)
+
 				{
 					label: op === "insert"
 						? "remove multi-valued union when inserted as empty array"
@@ -1192,10 +1199,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					value: undefined
 				},
 
-				// literal-variant unions (§3.3): Vendor.score is union(decimal[0..5], grade string) and
-				// Vendor.certified is union(boolean, decimal[0..5], grade string, year). Every variant is a
-				// literal, so the storage branch is fixed purely by the value's domain membership — one row
-				// per branch confirms persistence selects exactly the matching branch.
+				// literal-variant unions (§3.3): every variant of Vendor.score and Vendor.certified is a literal, so
+				// the storage branch is fixed by value domain alone; one row per branch confirms the selected branch
 
 				{
 					label: "a decimal score by its matching branch",
@@ -1264,9 +1269,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					value: "2003"
 				},
 
-				// text and node variants (§3.1): Vendor.origin is union(dictionary, Place) with a text variant
-				// admitting `und` entries. The storage branch is fixed by wire form, a dictionary singling out the
-				// text variant, an `und`-only dictionary included
+				// text and node variants (§3.1): the storage branch of Vendor.origin is fixed by wire form
+				// alone, so any dictionary singles out the text variant, an `und`-only one included
 
 				{
 					label: "a localised origin by its text branch",
@@ -1364,16 +1368,16 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 							// create builds a fresh resource carrying the union value directly
 
-							const id = `https://data.example.net/vendors/${code!}`;
+							const id = `https://data.example.net/vendors/${code}`;
 
 							const state: Resource = {
 
 								id,
 								type: "https://data.example.net/toys#Vendor",
-								label: { und: `Union Vendor ${code!}` },
-								code: code!,
-								name: `Union Vendor ${code!}`,
-								email: `union${code!}@test.example.net`,
+								label: { und: `Union Vendor ${code}` },
+								code,
+								name: `Union Vendor ${code}`,
+								email: `union${code}@test.example.net`,
 								homepage: "https://www.test.example.net",
 								[slot]: value === "preserve" ? undefined : value,
 								created: "2026-01-01T00:00:00.000Z"
@@ -1392,7 +1396,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 							// insert/update reuse an existing vendor sample
 
-							const sample = lookup(vendors, pick!);
+							const sample = pick && lookup(vendors, pick);
 
 							if ( !sample ) { return; }
 
@@ -1464,9 +1468,11 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 					// Category.broader has forward toys.broader and reverse toys.narrower
 
-					const parent = op === "create"
-						? "https://data.example.net/categories/1000"
-						: (await generate(lookup(categories, { code: "1000" })!, Category)).id;
+					const root = lookup(categories, { code: "1000" });
+
+					if ( !root ) { return; }
+
+					const parent = op === "create" ? root.id : (await generate(root, Category)).id;
 
 					const childId = op === "create"
 						? "https://data.example.net/categories/9900"
@@ -1490,8 +1496,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 					expect(await includes(state, Category)).toBeTruthy();
 
-					// targeted probe: the inverse triple <parent> toys:narrower <child> must surface
-					// through the foreign-derived `narrower` view on the parent category
+					// the inverse <parent> toys:narrower <child> triple surfaces through the foreign `narrower` view
 
 					expect(await includes({ id: parent, narrower: [state.id] }, Category)).toBeTruthy();
 
@@ -1506,8 +1511,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					includes
 				}) => {
 
-					// Product.vendor has forward toys.vendor and reverse toys.products;
-					// the inverse triple must surface through Vendor.products foreign view
+					// the inverse triple of Product.vendor surfaces through the foreign Vendor.products view
 
 					const vendor = "https://data.example.net/vendors/0001";
 
@@ -1531,9 +1535,8 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					excludes
 				}) => {
 
-					// Category.narrower is a foreign view; an absent foreign slot must pass validation
-					// and write no triples through the slot — pre-probe confirms target absence,
-					// post-probe via `excludes` confirms no narrower-derived triples were materialised
+					// an absent foreign slot passes validation and writes no triples: the first probe confirms the
+					// target is absent, and the `excludes` probe that no `narrower` triple was materialised
 
 					const id = "https://data.example.net/categories/9931";
 
@@ -1596,9 +1599,9 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 
 					const parent = lookup(categories, c => c.narrower !== undefined);
 
-					if ( !parent ) { return; }
+					if ( !parent?.narrower ) { return; }
 
-					const narrower = parent.narrower!;
+					const narrower = parent.narrower;
 					const child = lookup(categories, c => narrower.includes(c.id));
 
 					if ( !child ) { return; }
@@ -1656,8 +1659,7 @@ export function testPersistWrite(op: "create" | "update" | "insert", factory: Te
 					excludes
 				}) => {
 
-					// Updating `Category.broader` (forward: toys.broader, reverse: toys.narrower)
-					// must write the new `narrower` inverse triple AND retract the old one.
+					// updating `Category.broader` writes the new `narrower` inverse triple AND retracts the old one
 
 					const child = lookup(categories, c => c.broader !== undefined);
 
@@ -1833,7 +1835,9 @@ export function testPersistClear(op: "delete" | "remove", factory: TestFactory):
 
 				const existing = await generate(withReviews, Product);
 
-				const reviews = existing.reviews!;
+				const reviews = existing.reviews;
+
+				if ( !reviews ) { return; }
 
 				await store[op]({ entry: existing.id, shape: Product });
 
@@ -1931,9 +1935,9 @@ export function testPersistClear(op: "delete" | "remove", factory: TestFactory):
 
 				const parent = lookup(categories, c => c.narrower !== undefined);
 
-				if ( !parent ) { return; }
+				if ( !parent?.narrower ) { return; }
 
-				const narrower = parent.narrower!;
+				const narrower = parent.narrower;
 				const child = lookup(categories, c => narrower.includes(c.id));
 
 				if ( !child ) { return; }
@@ -1945,7 +1949,7 @@ export function testPersistClear(op: "delete" | "remove", factory: TestFactory):
 
 				expect(await includes(clonedParent, Category)).toBeFalsy();
 
-				// the child loses only its link to the dropped parent — its own facts survive
+				// the child loses only its link to the dropped parent, while keeping its own facts
 
 				expect(await excludes({ id: clonedChild.id, broader: clonedParent.id }, Category)).toBeTruthy();
 				expect(await includes({ id: clonedChild.id, code: clonedChild.code }, Category)).toBeTruthy();
@@ -1959,18 +1963,13 @@ export function testPersistClear(op: "delete" | "remove", factory: TestFactory):
 				excludes
 			}) => {
 
-				const parent = lookup(categories, c => {
-					const { narrower } = c;
-					return narrower !== undefined && narrower.length >= 2;
-				});
+				const parent = lookup(categories, c => (c.narrower?.length ?? 0) >= 2);
 
-				if ( !parent ) { return; }
+				if ( !parent?.narrower ) { return; }
 
-				const narrower = parent.narrower!;
-
-				const childSamples = narrower
-					.map(id => lookup(categories, { id })!)
-					.filter(Boolean);
+				const childSamples = parent.narrower
+					.map(id => lookup(categories, { id }))
+					.filter(child => child !== undefined);
 
 				if ( childSamples.length < 2 ) { return; }
 
@@ -2001,8 +2000,7 @@ export function testPersistClear(op: "delete" | "remove", factory: TestFactory):
 
 		});
 
-		// captive lifecycle and cascading captive writes deferred —
-		// tracked in https://github.com/grafctory/keep/issues/4
+		// captive lifecycle and cascading captive writes deferred: https://github.com/grafctory/keep/issues/4
 
 	});
 

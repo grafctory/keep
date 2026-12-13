@@ -73,12 +73,81 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 
 /**
- * Maximum time (in milliseconds) allotted to each backend's `beforeAll` hook for spinning up its
- * docker container. Generous enough to absorb image-pull latency on first run.
+ * Maximum time in milliseconds for the `beforeAll` hook of a backend to start its docker container.
+ *
+ * The allowance absorbs the latency of pulling the image on a first run.
  */
 const timeout = 120_000;
 
 const logger = log(import.meta.url);
+
+/**
+ * Namespace for the RDF `type` term used to assert resource classes.
+ */
+const rdf = createNamespace("http://www.w3.org/1999/02/22-rdf-syntax-ns#", ["type"]);
+
+/**
+ * The toys sample dataset encoded as RDF triples, seeding the conformance suite's populate step.
+ */
+const dataset: readonly Triple[] = immutable([
+
+	...collections.categories.flatMap(encodeCategory),
+	...collections.vendors.flatMap(encodeVendor),
+	...collections.products.flatMap(encodeProduct),
+	...collections.images.flatMap(encodeImage),
+	...collections.videos.flatMap(encodeVideo),
+
+	...encodeCatalogue(catalogues.resources),
+	...encodeCatalogue(catalogues.categories),
+	...encodeCatalogue(catalogues.vendors),
+	...encodeCatalogue(catalogues.products)
+
+]);
+
+/**
+ * Triple encoders keyed by shape class, which the store assertions use to encode the triples expected for a resource.
+ */
+const encoders = (() => {
+
+	return immutable(Object.fromEntries([
+
+		encoder(Resources, encodeCatalogue),
+		encoder(Category, encodeCategory),
+		encoder(Vendor, encodeVendor),
+		encoder(PostalAddress, encodePostalAddress),
+		encoder(Place, encodePlace),
+		encoder(Product, encodeProduct),
+		encoder(Image, encodeImage),
+		encoder(Video, encodeVideo),
+		encoder(Review, encodeReview)
+
+	]));
+
+
+	function encoder<S extends Lazy<ResourceShape>>(
+		shape: S,
+		encode: (resource: Fragment<S>) => readonly Triple[]
+	): readonly [Reference, (resource: Resource) => readonly Triple[]] {
+
+		const clazz = getShapeClass(shape);
+
+		if ( clazz === undefined ) {
+			throw new Error("missing class in shape");
+		}
+
+		return [clazz, resource => {
+
+			if ( !isInstance(shape, resource) ) {
+				throw new Error(`mismatched resource for shape <${clazz}>`);
+			}
+
+			return encode(resource);
+
+		}];
+
+	}
+
+})();
 
 log({
 	"/": "debug"
@@ -111,90 +180,13 @@ describe("oxigraph", () => {
  */
 describe("rdf4j-memory", () => {
 
-	const image = "eclipse/rdf4j-workbench:6.1.0-tomcat";
-
-	const port = 8080;
-	const repo = "test";
-
-	const config = `
-		@prefix config: <tag:rdf4j.org,2023:config/> .
-		@prefix mem: <http://rdf4j.org/config/sail/memory#> .
-
-		[] a config:Repository ;
-		   config:rep.id "${repo}" ;
-		   config:rep.impl [
-			   config:rep.type "openrdf:SailRepository" ;
-			   config:sail.impl [
-				   config:sail.type "openrdf:MemoryStore" ;
-				   mem:persist false
-			   ]
-		   ] .
-	`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/rdf4j-server/protocol", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}/rdf4j-server`;
-
-		logger.info`container started at ${base}`;
-
-		const response = await fetch(`${base}/repositories/${repo}`, {
-			method: "PUT",
-			headers: { "Content-Type": "text/turtle" },
-			body: config
-		});
-
-		if ( !response.ok ) {
-			throw new Error(`failed to create rdf4j repository: ${response.status} ${await response.text()}`);
-		}
-
-		logger.info`repository ${repo} ready`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/repositories/${repo}`,
-			update: `${base}/repositories/${repo}/statements`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
-
-	describe("createRDF4JRepository", () => {
-
-		testSPARQLStore(() => createRDF4JRepository({
-
-			server: base,
-			repository: repo
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+	testRDF4J(
+		"@prefix mem: <http://rdf4j.org/config/sail/memory#> .",
+		`
+			config:sail.type "openrdf:MemoryStore" ;
+			mem:persist false
+		`
+	);
 
 });
 
@@ -206,90 +198,13 @@ describe("rdf4j-memory", () => {
  */
 describe.skipIf(!process.env.RDF4J_NATIVE)("rdf4j-native", () => {
 
-	const image = "eclipse/rdf4j-workbench:6.1.0-tomcat";
-
-	const port = 8080;
-	const repo = "test";
-
-	const config = `
-		@prefix config: <tag:rdf4j.org,2023:config/> .
-		@prefix native: <http://rdf4j.org/config/sail/native#> .
-
-		[] a config:Repository ;
-		   config:rep.id "${repo}" ;
-		   config:rep.impl [
-			   config:rep.type "openrdf:SailRepository" ;
-			   config:sail.impl [
-				   config:sail.type "openrdf:NativeStore" ;
-				   native:tripleIndexes "spoc,posc"
-			   ]
-		   ] .
-	`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/rdf4j-server/protocol", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}/rdf4j-server`;
-
-		logger.info`container started at ${base}`;
-
-		const response = await fetch(`${base}/repositories/${repo}`, {
-			method: "PUT",
-			headers: { "Content-Type": "text/turtle" },
-			body: config
-		});
-
-		if ( !response.ok ) {
-			throw new Error(`failed to create rdf4j repository: ${response.status} ${await response.text()}`);
-		}
-
-		logger.info`repository ${repo} ready`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/repositories/${repo}`,
-			update: `${base}/repositories/${repo}/statements`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
-
-	describe("createRDF4JRepository", () => {
-
-		testSPARQLStore(() => createRDF4JRepository({
-
-			server: base,
-			repository: repo
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+	testRDF4J(
+		"@prefix native: <http://rdf4j.org/config/sail/native#> .",
+		`
+			config:sail.type "openrdf:NativeStore" ;
+			native:tripleIndexes "spoc,posc"
+		`
+	);
 
 });
 
@@ -301,90 +216,13 @@ describe.skipIf(!process.env.RDF4J_NATIVE)("rdf4j-native", () => {
  */
 describe.skipIf(!process.env.RDF4J_LMDB)("rdf4j-lmdb", () => {
 
-	const image = "eclipse/rdf4j-workbench:6.1.0-tomcat";
-
-	const port = 8080;
-	const repo = "test";
-
-	const config = `
-		@prefix config: <tag:rdf4j.org,2023:config/> .
-		@prefix lmdb: <http://rdf4j.org/config/sail/lmdb#> .
-
-		[] a config:Repository ;
-		   config:rep.id "${repo}" ;
-		   config:rep.impl [
-			   config:rep.type "openrdf:SailRepository" ;
-			   config:sail.impl [
-				   config:sail.type "rdf4j:LmdbStore" ;
-				   lmdb:tripleIndexes "spoc,posc"
-			   ]
-		   ] .
-	`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/rdf4j-server/protocol", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}/rdf4j-server`;
-
-		logger.info`container started at ${base}`;
-
-		const response = await fetch(`${base}/repositories/${repo}`, {
-			method: "PUT",
-			headers: { "Content-Type": "text/turtle" },
-			body: config
-		});
-
-		if ( !response.ok ) {
-			throw new Error(`failed to create rdf4j repository: ${response.status} ${await response.text()}`);
-		}
-
-		logger.info`repository ${repo} ready`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/repositories/${repo}`,
-			update: `${base}/repositories/${repo}/statements`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
-
-	describe("createRDF4JRepository", () => {
-
-		testSPARQLStore(() => createRDF4JRepository({
-
-			server: base,
-			repository: repo
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+	testRDF4J(
+		"@prefix lmdb: <http://rdf4j.org/config/sail/lmdb#> .",
+		`
+			config:sail.type "rdf4j:LmdbStore" ;
+			lmdb:tripleIndexes "spoc,posc"
+		`
+	);
 
 });
 
@@ -397,83 +235,12 @@ describe.skipIf(!process.env.RDF4J_LMDB)("rdf4j-lmdb", () => {
  */
 describe.skipIf(!process.env.FUSEKI_MEMORY)("fuseki-memory", () => {
 
-	const image = "ghcr.io/kurrawong/fuseki:6.2.0-0";
-
-	const port = 3030;
-	const dataset = "ds";
-
-	// the image ships no dataset, so supply a clean in-memory dataset assembler; the
-	// entrypoint copies any ttl under /opt/fuseki/configuration into the writable runtime
-	// base (/fuseki/configuration), which jena auto-loads as a service at startup
-
-	const assembler = `
-			@prefix fuseki: <http://jena.apache.org/fuseki#> .
-			@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-			@prefix ja:     <http://jena.hpl.hp.com/2005/11/Assembler#> .
-			@prefix :       <#> .
-
-			<#service> rdf:type fuseki:Service ;
-				fuseki:name                       "${dataset}" ;
-				fuseki:serviceQuery               "sparql" ;
-				fuseki:serviceUpdate              "update" ;
-				fuseki:serviceReadWriteGraphStore "data" ;
-				fuseki:dataset                    <#mem> .
-
-			<#mem> rdf:type ja:MemoryDataset .
-		`;
-
-	// the image guards every endpoint behind basic auth by default, so supply an open shiro
-	// policy; the entrypoint materialises it into the runtime base (/fuseki/shiro.ini)
-
-	const shiro = `
-			[urls]
-			/** = anon
-		`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withCopyContentToContainer([{
-				content: assembler,
-				target: "/opt/fuseki/configuration/assembler.ttl"
-			}, {
-				content: shiro,
-				target: "/opt/fuseki/shiro.ini"
-			}])
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/$/ping", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}`;
-
-		logger.info`container started at ${base}`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/${dataset}/sparql`,
-			update: `${base}/${dataset}/update`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+	testFuseki(
+		"@prefix ja:     <http://jena.hpl.hp.com/2005/11/Assembler#> .",
+		`
+			<#dataset> rdf:type ja:MemoryDataset .
+		`
+	);
 
 });
 
@@ -486,84 +253,13 @@ describe.skipIf(!process.env.FUSEKI_MEMORY)("fuseki-memory", () => {
  */
 describe.skipIf(!process.env.FUSEKI_TDB1)("fuseki-tdb1", () => {
 
-	const image = "ghcr.io/kurrawong/fuseki:6.2.0-0";
-
-	const port = 3030;
-	const dataset = "ds";
-
-	// the image ships no dataset, so supply a clean TDB1 disk-backed dataset assembler; the
-	// entrypoint copies any ttl under /opt/fuseki/configuration into the writable runtime
-	// base (/fuseki/configuration), which jena auto-loads as a service at startup
-
-	const assembler = `
-			@prefix fuseki: <http://jena.apache.org/fuseki#> .
-			@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-			@prefix tdb:    <http://jena.hpl.hp.com/2008/tdb#> .
-			@prefix :       <#> .
-
-			<#service> rdf:type fuseki:Service ;
-				fuseki:name                       "${dataset}" ;
-				fuseki:serviceQuery               "sparql" ;
-				fuseki:serviceUpdate              "update" ;
-				fuseki:serviceReadWriteGraphStore "data" ;
-				fuseki:dataset                    <#tdb> .
-
-			<#tdb> rdf:type tdb:DatasetTDB ;
+	testFuseki(
+		"@prefix tdb:    <http://jena.hpl.hp.com/2008/tdb#> .",
+		`
+			<#dataset> rdf:type tdb:DatasetTDB ;
 				tdb:location "/fuseki/databases/tdb" .
-		`;
-
-	// the image guards every endpoint behind basic auth by default, so supply an open shiro
-	// policy; the entrypoint materialises it into the runtime base (/fuseki/shiro.ini)
-
-	const shiro = `
-			[urls]
-			/** = anon
-		`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withCopyContentToContainer([{
-				content: assembler,
-				target: "/opt/fuseki/configuration/assembler.ttl"
-			}, {
-				content: shiro,
-				target: "/opt/fuseki/shiro.ini"
-			}])
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/$/ping", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}`;
-
-		logger.info`container started at ${base}`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/${dataset}/sparql`,
-			update: `${base}/${dataset}/update`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+		`
+	);
 
 });
 
@@ -576,84 +272,13 @@ describe.skipIf(!process.env.FUSEKI_TDB1)("fuseki-tdb1", () => {
  */
 describe.skipIf(!process.env.FUSEKI_TDB2)("fuseki-tdb2", () => {
 
-	const image = "ghcr.io/kurrawong/fuseki:6.2.0-0";
-
-	const port = 3030;
-	const dataset = "ds";
-
-	// the image ships no dataset, so supply a clean TDB2 disk-backed dataset assembler; the
-	// entrypoint copies any ttl under /opt/fuseki/configuration into the writable runtime
-	// base (/fuseki/configuration), which jena auto-loads as a service at startup
-
-	const assembler = `
-			@prefix fuseki: <http://jena.apache.org/fuseki#> .
-			@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-			@prefix tdb2:   <http://jena.apache.org/2016/tdb#> .
-			@prefix :       <#> .
-
-			<#service> rdf:type fuseki:Service ;
-				fuseki:name                       "${dataset}" ;
-				fuseki:serviceQuery               "sparql" ;
-				fuseki:serviceUpdate              "update" ;
-				fuseki:serviceReadWriteGraphStore "data" ;
-				fuseki:dataset                    <#tdb2> .
-
-			<#tdb2> rdf:type tdb2:DatasetTDB2 ;
+	testFuseki(
+		"@prefix tdb2:   <http://jena.apache.org/2016/tdb#> .",
+		`
+			<#dataset> rdf:type tdb2:DatasetTDB2 ;
 				tdb2:location "/fuseki/databases/tdb2" .
-		`;
-
-	// the image guards every endpoint behind basic auth by default, so supply an open shiro
-	// policy; the entrypoint materialises it into the runtime base (/fuseki/shiro.ini)
-
-	const shiro = `
-			[urls]
-			/** = anon
-		`;
-
-
-	let base: string;
-	let container: StartedTestContainer;
-
-
-	beforeAll(async () => {
-
-		logger.info`starting ${image}`;
-
-		container = await new GenericContainer(image)
-			.withCopyContentToContainer([{
-				content: assembler,
-				target: "/opt/fuseki/configuration/assembler.ttl"
-			}, {
-				content: shiro,
-				target: "/opt/fuseki/shiro.ini"
-			}])
-			.withExposedPorts(port)
-			.withWaitStrategy(Wait.forHttp("/$/ping", port))
-			.start();
-
-		base = `http://${container.getHost()}:${container.getMappedPort(port)}`;
-
-		logger.info`container started at ${base}`;
-
-	}, timeout);
-
-	afterAll(() => container?.stop());
-
-
-	describe("createHTTPRepository", () => {
-
-		testSPARQLStore(() => createHTTPRepository({
-
-			query: `${base}/${dataset}/sparql`,
-			update: `${base}/${dataset}/update`
-
-		}), {
-
-			ignore: ["ManageClose"]
-
-		});
-
-	});
+		`
+	);
 
 });
 
@@ -730,9 +355,8 @@ describe.skipIf(!process.env.QLEVER)("qlever", () => {
 
 		logger.info`starting ${image}`;
 
-		// bypass the docker-entrypoint.sh UID/GID wrapper, build an index from an empty
-		// n-triples file, then start the SPARQL server with in-place updates enabled and
-		// access-token checks disabled (createHTTPRepository has no auth-header support)
+		// bypass the docker-entrypoint.sh UID/GID wrapper and serve an empty index updated in place, with
+		// access-token checks left disabled, since createHTTPRepository sends no auth header
 
 		const bootstrap = [
 			"set -e",
@@ -804,10 +428,8 @@ describe.skipIf(!process.env.VIRTUOSO)("virtuoso", () => {
 			.withWaitStrategy(Wait.forHttp("/sparql", port))
 			.start();
 
-		// virtuoso requires explicit graphs in INSERT DATA / DELETE DATA, refuses anonymous
-		// SPARQL UPDATE by default, and starts with the SPARQL_ADMIN role narrowly scoped:
-		// raise SPARQL_ADMIN, broaden the anonymous user to match, and grant SPARQL_UPDATE
-		// to the SPARQL role so unauthenticated POSTs can mutate data
+		// virtuoso refuses anonymous SPARQL UPDATE by default, so raise SPARQL_ADMIN, broaden the anonymous user to
+		// match and grant SPARQL_UPDATE to the SPARQL role, letting unauthenticated POSTs mutate data
 
 		const grants = [
 			"DB.DBA.RDF_DEFAULT_USER_PERMS_SET ('SPARQL_ADMIN', 255);",
@@ -818,11 +440,12 @@ describe.skipIf(!process.env.VIRTUOSO)("virtuoso", () => {
 		const { exitCode, output } = await container.exec(["isql", "1111", "dba", "dba", `exec=${grants}`]);
 
 		if ( exitCode !== 0 ) {
-			throw new Error(`failed to grant virtuoso SPARQL update permissions: ${output}`);
+			throw new Error(`failed to grant virtuoso SPARQL update permissions <${output}>`);
 		}
 
-		// route both query and update through default-graph-uri so INSERT DATA / DELETE DATA
-		// without an explicit GRAPH clause land in a single test-scoped graph
+		// virtuoso requires explicit graphs in INSERT DATA / DELETE DATA, so route both query and update through
+		// default-graph-uri, landing updates with no GRAPH clause in a single test-scoped graph
+
 		base = `http://${container.getHost()}:${container.getMappedPort(port)}/sparql`
 			+`?default-graph-uri=${encodeURIComponent(graph)}`;
 
@@ -854,80 +477,9 @@ describe.skipIf(!process.env.VIRTUOSO)("virtuoso", () => {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * Namespace for the RDF `type` term used to assert resource classes.
- */
-const rdf = createNamespace("http://www.w3.org/1999/02/22-rdf-syntax-ns#", ["type"]);
-
-
-/**
  * A deeply-partial {@link State} of a toys resource shape, the input form accepted by the `encode*` encoders.
  */
 type Fragment<T extends Lazy<Shape>> = Partial<State<T>>
-
-
-/**
- * The toys sample dataset encoded as RDF triples, seeding the conformance suite's populate step.
- */
-const dataset: readonly Triple[] = immutable([
-
-	...collections.categories.flatMap(encodeCategory),
-	...collections.vendors.flatMap(encodeVendor),
-	...collections.products.flatMap(encodeProduct),
-	...collections.images.flatMap(encodeImage),
-	...collections.videos.flatMap(encodeVideo),
-
-	...encodeCatalogue(catalogues.resources),
-	...encodeCatalogue(catalogues.categories),
-	...encodeCatalogue(catalogues.vendors),
-	...encodeCatalogue(catalogues.products)
-
-]);
-
-/**
- * Triple encoders keyed by resolved shape class, dispatched by the store assertions to encode a resource's expected
- * triples.
- */
-const encoders = (() => {
-
-	return immutable(Object.fromEntries([
-
-		encoder(Resources, encodeCatalogue),
-		encoder(Category, encodeCategory),
-		encoder(Vendor, encodeVendor),
-		encoder(PostalAddress, encodePostalAddress),
-		encoder(Place, encodePlace),
-		encoder(Product, encodeProduct),
-		encoder(Image, encodeImage),
-		encoder(Video, encodeVideo),
-		encoder(Review, encodeReview)
-
-	]));
-
-
-	function encoder<S extends Lazy<ResourceShape>>(
-		shape: S,
-		encode: (resource: Fragment<S>) => readonly Triple[]
-	): readonly [Reference, (resource: Resource) => readonly Triple[]] {
-
-		const clazz = getShapeClass(shape);
-
-		if ( clazz === undefined ) {
-			throw new Error(`undefined class in shape`);
-		}
-
-		return [clazz, resource => {
-
-			if ( !isInstance(shape, resource) ) {
-				throw new Error(`mismatched resource for shape <${clazz}>`);
-			}
-
-			return encode(resource);
-
-		}];
-
-	}
-
-})();
 
 /**
  * Tests whether a resource is consistent with a shape's class.
@@ -946,17 +498,198 @@ function isInstance<S extends Lazy<ResourceShape>>(
 }
 
 
+/**
+ * Runs the conformance suite against an RDF4J server repository, through the generic HTTP and the RDF4J connectors.
+ *
+ * Starts a dedicated RDF4J container for the enclosing `describe` block and creates the repository on it.
+ *
+ * @param prefix - The Turtle prefix declaring the vocabulary of the sail configuration
+ * @param sail - The Turtle statements configuring the sail backing the repository
+ */
+function testRDF4J(prefix: string, sail: string): void {
+
+	const image = "eclipse/rdf4j-workbench:6.1.0-tomcat";
+
+	const port = 8080;
+	const repo = "test";
+
+	const config = `
+		@prefix config: <tag:rdf4j.org,2023:config/> .
+		${prefix}
+
+		[] a config:Repository ;
+		   config:rep.id "${repo}" ;
+		   config:rep.impl [
+			   config:rep.type "openrdf:SailRepository" ;
+			   config:sail.impl [ ${sail} ]
+		   ] .
+	`;
+
+
+	let base: string;
+	let container: StartedTestContainer;
+
+
+	beforeAll(async () => {
+
+		logger.info`starting ${image}`;
+
+		container = await new GenericContainer(image)
+			.withExposedPorts(port)
+			.withWaitStrategy(Wait.forHttp("/rdf4j-server/protocol", port))
+			.start();
+
+		base = `http://${container.getHost()}:${container.getMappedPort(port)}/rdf4j-server`;
+
+		logger.info`container started at ${base}`;
+
+		const response = await fetch(`${base}/repositories/${repo}`, {
+			method: "PUT",
+			headers: { "Content-Type": "text/turtle" },
+			body: config
+		});
+
+		if ( !response.ok ) {
+			throw new Error(`failed to create rdf4j repository <${response.status}> <${await response.text()}>`);
+		}
+
+		logger.info`repository ${repo} ready`;
+
+	}, timeout);
+
+	afterAll(() => container?.stop());
+
+
+	describe("createHTTPRepository", () => {
+
+		testSPARQLStore(() => createHTTPRepository({
+
+			query: `${base}/repositories/${repo}`,
+			update: `${base}/repositories/${repo}/statements`
+
+		}), {
+
+			ignore: ["ManageClose"]
+
+		});
+
+	});
+
+	describe("createRDF4JRepository", () => {
+
+		testSPARQLStore(() => createRDF4JRepository({
+
+			server: base,
+			repository: repo
+
+		}), {
+
+			ignore: ["ManageClose"]
+
+		});
+
+	});
+
+}
+
+/**
+ * Runs the conformance suite against a Fuseki server dataset, through the generic HTTP connector.
+ *
+ * Starts a dedicated Fuseki container for the enclosing `describe` block, publishing the dataset as an open service.
+ *
+ * @param prefix - The Turtle prefix declaring the vocabulary of the dataset description
+ * @param description - The Turtle statements describing the `<#dataset>` node the service publishes
+ */
+function testFuseki(prefix: string, description: string): void {
+
+	const image = "ghcr.io/kurrawong/fuseki:6.2.0-0";
+
+	const port = 3030;
+	const name = "ds";
+
+	// the image ships no dataset, so supply a clean assembler: the entrypoint copies any ttl under
+	// /opt/fuseki/configuration into the writable runtime base, and jena loads each one as a service at startup
+
+	const assembler = `
+		@prefix fuseki: <http://jena.apache.org/fuseki#> .
+		@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+		${prefix}
+		@prefix :       <#> .
+
+		<#service> rdf:type fuseki:Service ;
+			fuseki:name                       "${name}" ;
+			fuseki:serviceQuery               "sparql" ;
+			fuseki:serviceUpdate              "update" ;
+			fuseki:serviceReadWriteGraphStore "data" ;
+			fuseki:dataset                    <#dataset> .
+
+		${description}
+	`;
+
+	// the image guards every endpoint behind basic auth by default, so supply an open shiro policy instead
+
+	const shiro = `
+		[urls]
+		/** = anon
+	`;
+
+
+	let base: string;
+	let container: StartedTestContainer;
+
+
+	beforeAll(async () => {
+
+		logger.info`starting ${image}`;
+
+		container = await new GenericContainer(image)
+			.withCopyContentToContainer([{
+				content: assembler,
+				target: "/opt/fuseki/configuration/assembler.ttl"
+			}, {
+				content: shiro,
+				target: "/opt/fuseki/shiro.ini"
+			}])
+			.withExposedPorts(port)
+			.withWaitStrategy(Wait.forHttp("/$/ping", port))
+			.start();
+
+		base = `http://${container.getHost()}:${container.getMappedPort(port)}`;
+
+		logger.info`container started at ${base}`;
+
+	}, timeout);
+
+	afterAll(() => container?.stop());
+
+
+	describe("createHTTPRepository", () => {
+
+		testSPARQLStore(() => createHTTPRepository({
+
+			query: `${base}/${name}/sparql`,
+			update: `${base}/${name}/update`
+
+		}), {
+
+			ignore: ["ManageClose"]
+
+		});
+
+	});
+
+}
+
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
  * Runs the store conformance suite against a SPARQL connector.
  *
- * Creates a managed repository via `factory`, wires it into the {@link testStore} harness, and adds SPARQL storage
- * assertions.
+ * Opens each store over a fresh repository from `factory`, and adds tests on the triples the store writes.
  *
  * @param factory - Creates a managed repository for the connector under test
- * @param options - Optional sub-suite or test filtering via {@link StoreTestScope.target | target} and
- *     {@link StoreTestScope.ignore | ignore}
+ * @param options - The {@link StoreTestScope | scope} selecting the sub-suites and tests to run
  */
 function testSPARQLStore(factory: () => Repository, {
 
@@ -1004,9 +737,8 @@ function testSPARQLStore(factory: () => Repository, {
 			const clazz = getShapeClass(shape);
 			const probes = encoders[clazz ?? ""]?.(entry) ?? error(`unsupported shape class <${clazz}>`);
 
-			// a single conjunctive ask is the fast path: it succeeds only when every fact is jointly present. on
-			// failure, each fact is re-probed on its own solely to report which triples are missing; the result
-			// stays false regardless
+			// a single conjunctive ask is the fast path, succeeding only when every fact is present; on failure,
+			// each fact is probed again on its own, only to report which triples are missing from the store
 
 			if ( await repository.ask(`ask { ${patterns(probes)} }`) ) {
 
@@ -1022,6 +754,7 @@ function testSPARQLStore(factory: () => Repository, {
 				return false;
 
 			}
+
 		},
 
 		async excludes(entry: Resource, shape: Lazy<ResourceShape>) {
@@ -1029,8 +762,7 @@ function testSPARQLStore(factory: () => Repository, {
 			const clazz = getShapeClass(shape);
 			const probes = encoders[clazz ?? ""]?.(entry) ?? error(`unsupported shape class <${clazz}>`);
 
-			// each fact is probed on its own: absence is per-fact, so a conjunctive ask would only prove "not all
-			// present", never the "none present" this helper must assert
+			// facts are probed one by one: a failed conjunctive ask proves some fact absent, not every fact
 
 			const present = await Promise.all(probes.map(probe => repository.ask(`ask { ${pattern(probe)} }`)));
 			const unexpected = probes.filter((_, index) => present[index]);
@@ -1126,9 +858,8 @@ function testSPARQLStore(factory: () => Repository, {
 
 		it("should store und-tagged text as an und-tagged literal", async () => {
 
-			// synthetic mutation on a fresh, un-populated repository: a localised value tagged `und` is stored as
-			// a language-tagged `"…"@und` literal like any other tag, never as a plain literal, which a string
-			// variant sharing the property would claim on read (§3.1)
+			// synthetic mutation on a fresh, unpopulated repository: an `und`-tagged localised value is stored as an
+			// `"…"@und` literal like any other tag, never as a plain literal, which a string variant would claim (§3.1)
 
 			const probe = factory();
 			const store = createSPARQLStore(probe);
@@ -1380,7 +1111,7 @@ function encodeCategory(category: Fragment<typeof Category>) {
 		property(id, toys.description, localised(category.description)),
 		property(id, toys.broader, link(category.broader)),
 		property(link(category.broader), toys.narrower, id),
-		property(id, toys.upper, link(category.broader)),
+		property(id, toys.upper, link(category.upper)),
 		property(id, toys.match, link(category.matches))
 	)));
 

@@ -49,6 +49,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/1000",
+      "upper": "https://data.example.net/categories/1000",
       "created": "2025-01-15T09:11:58.512Z"
     },
     {
@@ -81,6 +82,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/1100",
+      "upper": "https://data.example.net/categories/1100",
       "created": "2025-01-15T12:15:06.815Z"
     },
     {
@@ -101,6 +103,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/1000",
+      "upper": "https://data.example.net/categories/1000",
       "created": "2025-01-15T21:27:14.247Z"
     },
     {
@@ -152,6 +155,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/2000",
+      "upper": "https://data.example.net/categories/2000",
       "created": "2025-01-15T12:50:44.078Z"
     },
     {
@@ -184,6 +188,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/2000",
+      "upper": "https://data.example.net/categories/2000",
       "matches": [
         "https://thesaurus.example.org/concepts/puzzles"
       ],
@@ -207,6 +212,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/2200",
+      "upper": "https://data.example.net/categories/2200",
       "matches": [
         "https://thesaurus.example.org/concepts/puzzles",
         "https://vocabulary.example.com/toys/3d-puzzles"
@@ -262,6 +268,7 @@
       },
       "featured": false,
       "broader": "https://data.example.net/categories/3000",
+      "upper": "https://data.example.net/categories/3000",
       "created": "2025-01-15T13:46:37.344Z"
     },
     {

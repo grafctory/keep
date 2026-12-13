@@ -26,7 +26,7 @@ const { categories, products, vendors } = collections;
 
 export function testRetrieveTemplate(factory: TestFactory): void {
 
-	const AF001 = lookup(products, { sku: "AF-001" })!;
+	const AF001 = lookup(products, { sku: "AF-001" });
 
 
 	describe("template", () => {
@@ -39,6 +39,11 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 			describe("literals", () => {
 
 				it("should project requested scalar fields", factory(async ({ store }) => {
+
+					if ( !AF001 ) { return; }
+
+					// §5.3: a placeholder carries no value of its own, so every leaf is the atomic `{}`
+					// placeholder, and each retrieved value comes back under the key of its own property
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -55,6 +60,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should exclude fields not specified in the model", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -64,22 +71,6 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					expect(result?.price).toBe(AF001.price);
 					expect(result).not.toHaveProperty("sku");
 					expect(result).not.toHaveProperty("name");
-
-				}));
-
-				it("should retrieve a leaf through the atomic placeholder (§5.3)", factory(async ({ store }) => {
-
-					// §5.3: a placeholder carries no value of its own, so every leaf is the atomic `{}` and the
-					// retrieved value comes back under the property's own key
-
-					const result = await store.lookup({
-						entry: AF001.id,
-						shape: Product,
-						model: { sku: {}, price: {} }
-					});
-
-					expect(result?.sku).toBe(AF001.sku);
-					expect(result?.price).toBe(AF001.price);
 
 				}));
 
@@ -106,6 +97,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should return a required scalar reference as id", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -118,7 +111,9 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should return an optional reference as id when present", factory(async ({ store }) => {
 
-					const child = lookup(categories, { code: "1100" })!;
+					const child = lookup(categories, { code: "1100" });
+
+					if ( !child ) { return; }
 
 					const result = await store.lookup({
 						entry: child.id,
@@ -132,7 +127,9 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should return an optional reference as undefined when absent", factory(async ({ store }) => {
 
-					const root = lookup(categories, { code: "1000" })!;
+					const root = lookup(categories, { code: "1000" });
+
+					if ( !root ) { return; }
 
 					const result = await store.lookup({
 						entry: root.id,
@@ -150,7 +147,11 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should expand a scalar reference with properties", factory(async ({ store }) => {
 
-					const expected = lookup(vendors, { id: AF001.vendor })!;
+					if ( !AF001 ) { return; }
+
+					const expected = lookup(vendors, { id: AF001.vendor });
+
+					if ( !expected ) { return; }
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -166,6 +167,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should exclude unrequested fields on an expanded reference", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -180,8 +183,13 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should expand self-referential reference with properties", factory(async ({ store }) => {
 
-					const child = lookup(categories, { code: "1100" })!;
-					const parent = lookup(categories, { id: child.broader! })!;
+					const child = lookup(categories, { code: "1100" });
+
+					if ( !child?.broader ) { return; }
+
+					const parent = lookup(categories, { id: child.broader });
+
+					if ( !parent ) { return; }
 
 					const result = await store.lookup({
 						entry: child.id,
@@ -196,9 +204,11 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should expand nested references three levels deep", factory(async ({ store }) => {
 
-					const leaf = lookup(categories, { code: "1110" })!;
-					const mid = lookup(categories, { code: "1100" })!;
-					const root = lookup(categories, { code: "1000" })!;
+					const leaf = lookup(categories, { code: "1110" });
+					const mid = lookup(categories, { code: "1100" });
+					const root = lookup(categories, { code: "1000" });
+
+					if ( !leaf || !mid || !root ) { return; }
 
 					const result = await store.lookup({
 						entry: leaf.id,
@@ -217,7 +227,11 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should project root id and type together with expanded reference", factory(async ({ store }) => {
 
-					const expected = lookup(vendors, { id: AF001.vendor })!;
+					if ( !AF001 ) { return; }
+
+					const expected = lookup(vendors, { id: AF001.vendor });
+
+					if ( !expected ) { return; }
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -241,6 +255,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should project multi-valued scalar fields", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -252,9 +268,9 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				}));
 
-				// a true plain-literal array (`Vendor.aliases`, `multiple(string())`): an absent optional
-				// one is omitted, never surfaced as an empty array (localised absence lives under
-				// `localised properties`, so this stays a pure literal-array probe)
+				// an absent plain-literal array (`Vendor.aliases`) is omitted, never surfaced as an empty array;
+				// localised absence is probed separately, under the `localised properties` block of this suite
+
 				it("should omit an absent optional array", factory(async ({ store }) => {
 
 					const noAliases = lookup(vendors, v => v.aliases === undefined);
@@ -277,6 +293,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should return multi-valued references as array of ids", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -296,7 +314,11 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should expand multi-valued references with properties", factory(async ({ store }) => {
 
-					const fixtures = AF001.categories.map(id => lookup(categories, { id })!);
+					if ( !AF001 ) { return; }
+
+					const fixtures = AF001.categories
+						.map(id => lookup(categories, { id }))
+						.filter(fixture => fixture !== undefined);
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -307,8 +329,12 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					expect(result?.categories).toHaveLength(AF001.categories.length);
 
 					result?.categories?.forEach(c => {
-						const fixture = lookup(fixtures, { code: c.code })!;
-						expect(c.title?.en).toBe(fixture.title.en);
+
+						const fixture = lookup(fixtures, { code: c.code });
+
+						expect(fixture).toBeDefined();
+						expect(c.title?.en).toBe(fixture?.title.en);
+
 					});
 
 				}));
@@ -317,8 +343,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 			describe("references (untargeted)", () => {
 
-				// Category.matches declares no target shape: its values are bare IRIs, inside or outside the dataset,
-				// and no shape describes the resources they identify
+				// Category.matches declares no target shape, so its values are bare IRIs inside or outside the dataset,
+				// and no shape describes the resources they identify, which are thus only retrievable as references
 
 				const matched = lookup(categories, c => (c.matches?.length ?? 0) > 1);
 
@@ -371,7 +397,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should detail embedded resources inline", factory(async ({ store }) => {
 
-					const reviews = AF001.reviews!;
+					if ( !AF001?.reviews ) { return; }
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -380,15 +406,17 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					});
 
 					expect(result?.reviews).toBeInstanceOf(Array);
-					expect(result?.reviews).toHaveLength(reviews.length);
+					expect(result?.reviews).toHaveLength(AF001.reviews.length);
 					expect(result?.reviews?.map(r => r.author).sort())
-						.toEqual(reviews.map(r => r.author).sort());
+						.toEqual(AF001.reviews.map(r => r.author).sort());
 
 				}));
 
 				it("should detail all fields of embedded resources", factory(async ({ store }) => {
 
-					const reviews = AF001.reviews!;
+					if ( !AF001?.reviews ) { return; }
+
+					const reviews = AF001.reviews;
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -399,10 +427,14 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					expect(result?.reviews).toHaveLength(reviews.length);
 
 					result?.reviews?.forEach(r => {
-						const fixture = lookup(reviews, { author: r.author })!;
-						expect(r.posted).toBe(fixture.posted);
-						expect(r.rating).toBe(fixture.rating);
-						expect(r.content?.en).toBe(fixture.content.en);
+
+						const fixture = lookup(reviews, { author: r.author });
+
+						expect(fixture).toBeDefined();
+						expect(r.posted).toBe(fixture?.posted);
+						expect(r.rating).toBe(fixture?.rating);
+						expect(r.content?.en).toBe(fixture?.content.en);
+
 					});
 
 				}));
@@ -432,6 +464,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 			describe("canonical map form", () => {
 
 				it("should detail single-valued localised by language range", factory(async ({ store }) => {
+
+					if ( !AF001 ) { return; }
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -477,10 +511,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should include regional subtags matching a basic language range (§5.4)", factory(async ({ store }) => {
 
-					// §5.4 / RFC 4647 basic filtering: a tag-range key matches a tag when equal to it or
-					// carrying it as a subtag prefix, returning ALL matching tags. The `en` range therefore
-					// retrieves both the `en` and the regional `en-US` entries of a product carrying one,
-					// never just the exact `en` tag.
+					// §5.4 / RFC 4647 basic filtering: a tag range matches a tag equal to it or extending it with
+					// subtags, so the `en` range retrieves both the `en` and the regional `en-US` entries
 
 					const regional = lookup(products, p => "en-US" in (p.name ?? {}));
 
@@ -489,6 +521,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					// values of the tags the `en` range admits; language tags are case-insensitive
 					// (RFC 5646 §2.1.1), so a backend MAY canonicalise `en-US` to `en-us`, and the tag
 					// case is compared case-insensitively while the values must round-trip exactly
+
 					const expected = Object.entries(regional.name)
 						.filter(([tag]) => tag === "en" || tag === "en-US")
 						.map(([, value]) => value);
@@ -507,6 +540,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 				}));
 
 				it("should detail multi-valued localised by language range", factory(async ({ store }) => {
+
+					if ( !AF001 ) { return; }
 
 					// §5.4: a multi-valued localised slot is retrieved as one tag-keyed map whose value is
 					// the tag's string array (`{ en: [...] }`), not an array of singleton maps.
@@ -558,6 +593,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should detail single-valued localised as full tag-range map", factory(async ({ store }) => {
 
+					if ( !AF001 ) { return; }
+
 					const result = await store.lookup({
 						entry: AF001.id,
 						shape: Product,
@@ -570,8 +607,9 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should detail multi-valued localised as full tag-range map", factory(async ({ store }) => {
 
-					// §5.4: under the `*` wildcard range the multi-valued localised slot returns its full
-					// tag-keyed map, each tag carrying its string array.
+					if ( !AF001 ) { return; }
+
+					// §5.4: the `*` wildcard range returns the full map of a multi-valued localised slot
 
 					const keywords = AF001.keywords?.en ?? [];
 
@@ -612,22 +650,35 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 		describe("union properties — §5.5", () => {
 
-			// §5.5: a union-typed property is addressed directly by a single placeholder or through the
-			// keyed form, an object whose keys are opaque non-negative integer strings. The active branch
-			// is NOT fixed by the key (keys carry no positional meaning) but by matching each alternative
-			// placeholder against the property's declared variants BY FORM (§5.3): the atomic matches
-			// every variant it can stand for, and a template alternative every nested-resource variant
-			// its properties are valid on. An alternative MAY match several variants, retrieving each,
-			// but MUST match at least one — one matching no variant is unsatisfiable and rejected. The
-			// atomic does not tell variants apart and so requests them all; a template's structure
-			// discriminates the resource variants it fits.
+			// §5.5: a union-typed property is addressed directly by a single placeholder or through the keyed
+			// form, an object whose keys are opaque non-negative integer strings. The key never fixes the branch.
+			// Each alternative placeholder is matched against the declared variants BY FORM instead (§5.3): the
+			// atomic matches every variant it can stand for, and a template the nested-resource variants its
+			// properties are valid on. An alternative MAY match several variants, retrieving each, but MUST match
+			// at least one: an alternative matching no variant is unsatisfiable and rejected.
+
+			const postalAddressTemplate = {
+				label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
+				street: {},
+				city: {},
+				zip: {},
+				country: {},
+				comment: { en: {}, de: {}, fr: {}, it: {} }
+			};
+
+			const placeTemplate = {
+				label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
+				latitude: {},
+				longitude: {},
+				opened: {},
+				comment: { en: {}, de: {}, fr: {}, it: {} }
+			};
+
 
 			describe("via union shape", () => {
 
-				// model derives the keyed form from the union() shape, emitting one placeholder per branch;
-				// each placeholder matches the branches it fits by form (§5.5: the atomic every branch it can
-				// stand for, a template the nested-resource branches it is valid on), and retrieval returns
-				// whichever branch the stored value belongs to, not by the slot key.
+				// model derives the keyed form from the union() shape, one placeholder per branch; each placeholder
+				// matches the branches it fits by form (§5.5), and retrieval returns the branch of the stored value
 
 				it("should detail a single-valued union via the union shape", factory(async ({ store }) => {
 
@@ -641,21 +692,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 							model: {
 								address: {
 									"0": {},
-									"1": {
-										label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-										street: {},
-										city: {},
-										zip: {},
-										country: {},
-										comment: { en: {}, de: {}, fr: {}, it: {} }
-									},
-									"2": {
-										label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-										latitude: {},
-										longitude: {},
-										opened: {},
-										comment: { en: {}, de: {}, fr: {}, it: {} }
-									}
+									"1": postalAddressTemplate,
+									"2": placeTemplate
 								}
 							}
 						});
@@ -756,9 +794,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should accept an atomic placeholder over a union-typed property (§5.3)", factory(async ({ store }) => {
 
-					// §5.3: the atomic placeholder asks for the value as it stands and so reaches every variant
-					// coming back as one, a union-typed property included; the keyed form is what tells the
-					// alternatives apart when they are to be retrieved to different depths
+					// §5.3: the atomic placeholder asks for the value as it stands, so it reaches every variant of a
+					// union-typed property; only variants retrieved to different depths need the keyed form
 
 					const strAddr = lookup(vendors, v => typeof v.address === "string");
 
@@ -778,7 +815,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 					const withContacts = lookup(vendors, v => (v.contacts?.length ?? 0) > 0);
 
-					if ( !withContacts ) { return; }
+					if ( !withContacts?.contacts ) { return; }
 
 					const result = await store.lookup({
 						entry: withContacts.id,
@@ -787,27 +824,14 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 							contacts: {
 								"0": {},
 								"1": {},
-								"2": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									street: {},
-									city: {},
-									zip: {},
-									country: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								},
-								"3": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									latitude: {},
-									longitude: {},
-									opened: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								}
+								"2": postalAddressTemplate,
+								"3": placeTemplate
 							}
 						}
 					});
 
 					expect(result?.contacts).toBeInstanceOf(Array);
-					expect(result?.contacts).toHaveLength(withContacts.contacts!.length);
+					expect(result?.contacts).toHaveLength(withContacts.contacts.length);
 
 				}));
 
@@ -823,21 +847,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 						model: {
 							address: {
 								"0": {},
-								"1": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									street: {},
-									city: {},
-									zip: {},
-									country: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								},
-								"2": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									latitude: {},
-									longitude: {},
-									opened: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								}
+								"1": postalAddressTemplate,
+								"2": placeTemplate
 							}
 						}
 					});
@@ -859,21 +870,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 							contacts: {
 								"0": {},
 								"1": {},
-								"2": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									street: {},
-									city: {},
-									zip: {},
-									country: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								},
-								"3": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									latitude: {},
-									longitude: {},
-									opened: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								}
+								"2": postalAddressTemplate,
+								"3": placeTemplate
 							}
 						}
 					});
@@ -888,10 +886,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should single out the embedded branch by structure under an opaque key", factory(async ({ store }) => {
 
-					// The slot key "0" carries no positional meaning; the nested Template addressing the
-					// PostalAddress members is what singles out the PostalAddress branch among the
-					// string / PostalAddress / Place variants — proving discrimination is by structure, not by
-					// key index. Partial keyed form (one alternative) so only that branch is requested.
+					// the slot key "0" carries no positional meaning: the nested Template singles out the PostalAddress
+					// branch by structure, not by key index, and the partial keyed form requests that branch alone
 
 					const withPostalAddress = lookup(vendors,
 						v => isObject(v.address) && "street" in v.address
@@ -906,33 +902,22 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 						shape: Vendor,
 						model: {
 							address: {
-								"0": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									street: {},
-									city: {},
-									zip: {},
-									country: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								}
+								"0": postalAddressTemplate
 							}
 						}
 					});
 
-					expect(isObject(result?.address)).toBe(true);
-
-					if ( isObject(result?.address) && "street" in result.address ) {
-						expect(result.address.street).toBe(withPostalAddress.address.street);
-						expect(result.address.city).toBe(withPostalAddress.address.city);
-					}
+					expect(result?.address).toMatchObject({
+						street: withPostalAddress.address.street,
+						city: withPostalAddress.address.city
+					});
 
 				}));
 
 				it("should single out a multi-valued embedded branch by structure", factory(async ({ store }) => {
 
-					// Same opaque-key discrimination over a multi-valued union: the nested Template addressing
-					// the PostalAddress members singles out the PostalAddress branch of
-					// Vendor.contacts regardless of the slot key "0". Partial keyed form (one alternative)
-					// so only the postal branch is requested and the other contact branches are skipped.
+					// over a multi-valued union, the nested Template singles out the PostalAddress branch of
+					// Vendor.contacts whatever the slot key, and the partial keyed form skips the other branches
 
 					const withPostalContact = lookup(vendors,
 						v => Array.isArray(v.contacts) && v.contacts.some(c => isObject(c) && "street" in c)
@@ -947,14 +932,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 						shape: Vendor,
 						model: {
 							contacts: {
-								"0": {
-									label: { und: {}, en: {}, de: {}, fr: {}, it: {} },
-									street: {},
-									city: {},
-									zip: {},
-									country: {},
-									comment: { en: {}, de: {}, fr: {}, it: {} }
-								}
+								"0": postalAddressTemplate
 							}
 						}
 					});
@@ -979,6 +957,52 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 						// @ts-expect-error the unsatisfiable alternative is rejected by the type as well
 						model: { score: { "0": { name: {} } } }
 					})).rejects.toBeInstanceOf(RangeError);
+
+				}));
+
+				it("should reject a keyed form mixing opaque keys with property identifiers (§5.5)", factory(async ({ store }) => {
+
+					// §5.5: keyed-form keys are non-negative integer strings, a namespace disjoint from property
+					// identifiers, so an object mixing the two key spaces is neither a keyed form nor a template
+
+					const vendor = lookup(vendors, v => isObject(v.address) && "street" in v.address);
+
+					if ( !vendor ) { return; }
+
+					await expect(store.lookup({
+						entry: vendor.id,
+						shape: Vendor,
+						model: { address: { "0": {}, street: {} } }
+					})).rejects.toBeInstanceOf(RangeError);
+
+				}));
+
+			});
+
+			describe("literal variants — §3.3", () => {
+
+				// §5.3, §5.5: the atomic matches every variant, so over a union of literal variants it retrieves the
+				// stored value whatever branch it belongs to: `Vendor.score` pairs a decimal with a grade, and
+				// `Vendor.certified` adds a boolean and a year, a year coming back as its lexical form
+
+				it("should retrieve every literal variant through the atomic", factory(async ({ store }) => {
+
+					const result = await store.lookup({
+						entry: "https://data.example.net/vendors/",
+						shape: Vendors,
+						model: { members: { id: {}, score: {}, certified: {} } }
+					});
+
+					expect(result?.members).toHaveLength(vendors.length);
+
+					vendors.forEach(vendor => {
+
+						const member = result?.members?.find(member => member.id === vendor.id);
+
+						expect(member?.score).toEqual(vendor.score);
+						expect(member?.certified).toEqual(vendor.certified);
+
+					});
 
 				}));
 
@@ -1164,8 +1188,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should reject a direct locale over a union pairing text and resource variants (§5.4)", factory(async ({ store }) => {
 
-					// §5.4: a property declaring both a text variant and a nested-resource variant leaves the object
-					// form ambiguous, and must be addressed through the keyed form
+					// §5.4: a property declaring both a text and a nested-resource variant leaves the object form
+					// ambiguous, so it must be addressed through the keyed form, one alternative per variant
 
 					const [region] = regions;
 
@@ -1213,8 +1237,8 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should not read an und text back as a plain string under a priority omitting und (§3.1)", factory(async ({ store }) => {
 
-					// §3.1: the text variant is never matched by a plain string, so an `und` entry stays text and
-					// coalesces only under a priority naming `und`
+					// §3.1: a plain string never matches the text variant, so an `und` entry stays text, and it is
+					// coalesced only under a language priority that names the `und` tag explicitly
 
 					if ( undetermined === undefined ) { return; }
 
@@ -1268,7 +1292,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should retrieve plain and selected localised taglines through atomic and locale alternatives (§5.5)", factory(async ({ store }) => {
 
-					// §5.5: the atomic retrieves the plain slogans, and the locale prevails over it on the text variant,
+					// §5.5: the atomic retrieves the plain slogans, and the locale prevails on the text variant,
 					// returning only the requested tags and omitting localised slogans carrying none of them
 
 					const result = await store.lookup({
@@ -1298,14 +1322,15 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 		describe("empty-form elision", () => {
 
-			// A top-level template stating no property requests nothing of the resource (§5.1): the storage
-			// layer returns an empty object after the existence test succeeds, and `undefined` otherwise.
-			// Below the top level `{}` is the atomic (§5.3), a request
-			// for the property's own value rather than an omission.
+			// a top-level template stating no property requests nothing of the resource (§5.1): the storage layer
+			// returns an empty object after the existence test succeeds, and `undefined` otherwise. Below the top
+			// level `{}` is the atomic (§5.3), a request for the property's own value rather than an omission.
 
 			describe("top-level", () => {
 
 				it("should return empty object for empty template on existing resource", factory(async ({ store }) => {
+
+					if ( !AF001 ) { return; }
 
 					const result = await store.lookup({
 						entry: AF001.id,
@@ -1331,8 +1356,7 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should return empty object for empty template on a collection resource", factory(async ({ store }) => {
 
-					// a catalogue is a stored resource like any other, so the empty-template shortcut yields `{}`
-					// once its existence test succeeds
+					// a catalogue is a stored resource like any other, so an empty template retrieves `{}` for it
 
 					const result = await store.lookup({
 						entry: "https://data.example.net/products/",
@@ -1352,18 +1376,19 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 			describe("reverse predicates and foreign references", () => {
 
-				// `Category.broader` carries `forward: toys.broader, reverse: toys.narrower` — both
-				// triples are written by the `broader` slot. `Category.narrower` is a `foreign`
-				// reference exposing those reverse triples as a read-only view. The two concerns
-				// observe the same triples through the same slot, so they share a single
-				// full-state probe via `includes`.
+				// the `broader` slot writes both its forward and its reverse triples, and the foreign `narrower`
+				// slot exposes the reverse ones as a read-only view. The two concerns observe the same triples
+				// through the same slot, so they share a single full-state probe via `includes`.
 
 				it("should yield reverse-written triples through the foreign slot", factory(async ({
 					store,
 					includes
 				}) => {
 
-					const parent = lookup(categories, { code: "1000" })!;
+					const parent = lookup(categories, { code: "1000" });
+
+					if ( !parent ) { return; }
+
 					const children = categories.filter(c => c.broader === parent.id);
 
 					if ( children.length === 0 ) { return; }
@@ -1382,7 +1407,9 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					expect(result?.narrower).toBeInstanceOf(Array);
 					expect(result?.narrower).toHaveLength(children.length);
 					result?.narrower?.forEach(n => {
+
 						expect(children.map(c => c.id)).toContain(n);
+
 					});
 
 				}));
@@ -1393,7 +1420,10 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 
 				it("should expand a foreign reference with properties", factory(async ({ store }) => {
 
-					const parent = lookup(categories, { code: "1000" })!;
+					const parent = lookup(categories, { code: "1000" });
+
+					if ( !parent ) { return; }
+
 					const children = categories.filter(c => c.broader === parent.id);
 
 					const result = await store.lookup({
@@ -1405,15 +1435,21 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					expect(result?.narrower).toHaveLength(children.length);
 
 					result?.narrower?.forEach(c => {
-						const fixture = lookup(children, { code: c.code })!;
-						expect(c.title?.en).toBe(fixture.title.en);
+
+						const fixture = lookup(children, { code: c.code });
+
+						expect(fixture).toBeDefined();
+						expect(c.title?.en).toBe(fixture?.title.en);
+
 					});
 
 				}));
 
 				it("should omit the slot for a leaf foreign reference", factory(async ({ store }) => {
 
-					const leaf = lookup(categories, { code: "1110" })!;
+					const leaf = lookup(categories, { code: "1110" });
+
+					if ( !leaf ) { return; }
 
 					const result = await store.lookup({
 						entry: leaf.id,
@@ -1431,10 +1467,12 @@ export function testRetrieveTemplate(factory: TestFactory): void {
 					contains
 				}) => {
 
-					// Foreign references are read-only views over the target property's triples;
-					// retrieval through the slot must be a pure read.
+					// a foreign reference is a read-only view, so retrieval through the slot writes nothing
 
-					const parent = lookup(categories, { code: "1000" })!;
+					const parent = lookup(categories, { code: "1000" });
+
+					if ( !parent ) { return; }
+
 					const children = categories.filter(c => c.broader === parent.id);
 
 					if ( children.length === 0 ) { return; }

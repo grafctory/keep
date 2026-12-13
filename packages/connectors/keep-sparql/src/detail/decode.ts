@@ -167,8 +167,7 @@ export function decode(
 
 			const matching = pairs.filter(({ tag }) => ranges.some(range => matchTag(tag, range)));
 
-			// §5.4: the retrieved entries carry the per-tag cardinality the property declares, which the
-			// template does not restate
+			// §5.4: entries keep the per-tag cardinality the property declares, which the template never restates
 
 			return matching.length === 0 ? undefined
 				: uniqueLang ? matching.reduce<Record<string, string>>(
@@ -208,7 +207,7 @@ export function decode(
 
 				return terms.flatMap(term => opt(termToValue(term, shape), value => [plain(value)], []));
 
-			case "reference":
+			case "reference": {
 
 				// the atomic keeps the bare references; an expanded resource is held as it stands, whatever the
 				// request derives, so its collections are read off its links rather than off the class of their range
@@ -218,6 +217,8 @@ export function decode(
 				return references().map(entry => target === undefined ? plain(entry)
 					: decodeVariant(entry, target, branches, tuples, false)
 				);
+
+			}
 
 			case "resource":
 
