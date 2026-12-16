@@ -38,6 +38,7 @@
  * - {@link StoreClient.lookup lookup} — Retrieve a resource, narrowed to a validated retrieval template
  * - {@link StoreClient.create create} — Add a resource from a validated state to a collection held by another resource
  * - {@link StoreClient.update update} — Replace a resource state with a validated state
+ * - {@link StoreClient.mutate mutate} — Change some members of a resource state, keeping the others as they stand
  * - {@link StoreClient.delete delete} — Delete a resource identified by a validated entry
  *
  * **Data Loading**
@@ -70,6 +71,8 @@
  *   {@link StoreScope | retrieval scope}, and for {@link StoreClient.create create}
  * - `state` is validated for {@link StoreClient.update update} and {@link StoreClient.insert insert} against the
  *   supplied shape, and for {@link StoreClient.create create} against the shape of the collected resources
+ * - `state` is validated for {@link StoreClient.mutate mutate} on the members it states alone, and the resource as
+ *   changed is then held to the supplied shape as a whole, including the members the change leaves out
  *
  * Validation failures surface as a {@link TraceError} carrying the collected failure trace.
  *
@@ -79,9 +82,10 @@
  * rejections, regardless of origin:
  *
  * - {@link !RangeError RangeError} — malformed `entry` (not an absolute IRI, contains `?` or `#`), a `state` whose
- * `id` conflicts with `entry` (not nested under it on creation, differing from it otherwise), or a `state` member
- * filling an identifier slot that is not a single path segment
- * - {@link TraceError} — `model` or `state` fails {@link validate} against the shape
+ * `id` conflicts with `entry` (not nested under it on creation, differing from it on update or insert), or a `state`
+ * member filling an identifier slot of the new resource with anything but a single path segment
+ * - {@link TraceError} — `model` or `state` fails {@link validate} against the shape, including a `mutate` state whose
+ * `id` differs from `entry` or whose change leaves the resource breaking its shape
  * - {@link Problem} — network, storage, or other processing failures
  *
  * Errors are therefore handled at the call site, with `await` and `try`/`catch` or a chained `.catch`. The rejection
@@ -147,6 +151,12 @@
  *   price: 39.99,
  *   vendor: "http://example.com/vendors/acme"
  * } });
+ *
+ * // partial update: each stated member is replaced whole, one held as null is deleted, the others are kept
+ *
+ * await store.mutate({ entry: "http://example.com/products/42", shape: ProductShape, state: {
+ *   price: 34.99
+ * } });
  * ```
  *
  * **Deleting Resources**
@@ -204,7 +214,7 @@
 
 import type { validate } from "@grafctory/blue";
 import type { ResourceShape } from "@grafctory/blue/resource";
-import type { Draft, Match, Model, Slice } from "@grafctory/blue/value";
+import type { Delta, Draft, Match, Model, Slice } from "@grafctory/blue/value";
 import type { Lazy, Optional } from "@grafctory/core";
 import type { Some } from "@grafctory/core/arrays";
 import type { Awaitable } from "@grafctory/core/async";
@@ -458,6 +468,47 @@ export interface StoreClient {
 	update<S extends Lazy<ResourceShape>>(request: StoreUpdate<S>): Promise<Optional<Reference>>
 
 	/**
+	 * Update a resource in part.
+	 *
+	 * Changes some members of the resource's own data if the resource already exists, keeping every other member as
+	 * it stands. Each member of `state` is handled on its own:
+	 *
+	 * - a member holding a value replaces the stored one whole, fully removing any embedded data it previously held
+	 * - a member holding `null`, or a vacuous value such as `[]` or `{}`, is deleted
+	 * - a member left out, or holding `undefined`, is kept unchanged
+	 *
+	 * Nothing is merged below the members of the resource. An embedded resource or a localised value in `state`
+	 * replaces the stored one whole. Specific reference kinds are handled as follows:
+	 *
+	 * - {@link @grafctory/blue/resource!PropertyConstraints.captive | captive references} — accepted only as bare
+	 * IRI references; inline captive batches are rejected, as `state` is always validated at depth `0`
+	 * - {@link @grafctory/blue/resource!PropertyConstraints.foreign | foreign references} — rejected, as their
+	 * data is owned by the defining resource, and a patch stating one would write data it doesn't own
+	 *
+	 * The resource is held to its shape as it stands once changed. A change is thus rejected if it deletes a required
+	 * member or breaks a constraint binding the members it states to those it leaves out.
+	 *
+	 * > [!NOTE]
+	 * > The members a change leaves out are checked as the store holds them when the call is made. Inside an
+	 * > {@link Store.execute execute} task, a store that defers its writes doesn't count the earlier writes of the
+	 * > task among them.
+	 *
+	 * @typeParam S - The shape driving the update, describing the state
+	 *
+	 * @param request - The resource to change, the shape validating it and the members to change
+	 *
+	 * @returns A promise resolving to the `entry` {@link Reference} of the changed resource, or to `undefined`
+	 * if the resource doesn't exist; rejects with a {@link !RangeError RangeError} if `entry` is not an absolute IRI,
+	 * a {@link TraceError} if `state` or the resource as changed doesn't {@link validate} against the shape, or a
+	 * {@link Problem} on network, storage, or other processing errors
+	 *
+	 * @throws {@link !Error Error} if the store has been {@link Store.close closed}
+	 *
+	 * @see {@link StoreClient.update update} for full replacement
+	 */
+	mutate<S extends Lazy<ResourceShape>>(request: StoreMutate<S>): Promise<Optional<Reference>>
+
+	/**
 	 * Delete a resource.
 	 *
 	 * Removes the resource's own data and clears references to it from other resources, if the resource exists.
@@ -604,9 +655,10 @@ export interface StoreObserver {
 	 * Receive a batch of mutation events.
 	 *
 	 * Each entry maps a mutated resource id to an existence flag: `true` if the resource was
-	 * {@link StoreClient.create created}, {@link StoreClient.update updated}, or {@link StoreClient.insert inserted};
-	 * `false` if it was {@link StoreClient.delete deleted} or {@link StoreClient.remove removed}. When the same
-	 * resource is mutated multiple times within a batch, last-write-wins semantics apply.
+	 * {@link StoreClient.create created}, {@link StoreClient.update updated}, {@link StoreClient.mutate mutated}, or
+	 * {@link StoreClient.insert inserted}; `false` if it was {@link StoreClient.delete deleted} or
+	 * {@link StoreClient.remove removed}. When the same resource is mutated multiple times within a batch,
+	 * last-write-wins semantics apply.
 	 *
 	 * > [!NOTE]
 	 * > Observers may be sync or async. Both synchronous throws and asynchronous rejections are caught and
@@ -722,6 +774,34 @@ export type StoreUpdate<S extends Lazy<ResourceShape>> = {
 	 * must match `entry`.
 	 */
 	readonly state: Draft<S>
+
+}
+
+/**
+ * Store partial update request.
+ *
+ * Names the resource to change with {@link StoreClient.mutate mutate}, the shape describing it and the members to
+ * change, leaving every other member of its current data as it stands.
+ *
+ * @typeParam S - The shape driving the update, describing the state
+ */
+export type StoreMutate<S extends Lazy<ResourceShape>> = {
+
+	/**
+	 * Absolute identifier of the resource to be changed.
+	 */
+	readonly entry: Reference
+
+	/**
+	 * Resource shape `state` is validated against, possibly deferred to break definition cycles.
+	 */
+	readonly shape: S
+
+	/**
+	 * Members to change, as `shape` describes them: a value replaces the stored member, `null` or a vacuous value
+	 * deletes it, and a member left out is kept; its `id`, if stated, must match `entry`.
+	 */
+	readonly state: Delta<S>
 
 }
 

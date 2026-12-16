@@ -65,7 +65,7 @@ export function testManageExecuteAtomicity(factory: TestFactory<Store>): void {
 		it.each([
 			["sync", "TXN-002", "rollback"],
 			["async", "TXN-004", "rejected"]
-		] as const)("should roll back write operations if the task fails (%s)", (mode, sku, message) => factory(async ({ store }) => {
+		])("should roll back write operations if the task fails (%s)", (mode, sku, message) => factory(async ({ store }) => {
 
 			// task termination via either sync throw or returned Promise.reject must roll back the buffered
 			// create and surface the originating error as a promise rejection on execute()
@@ -116,6 +116,23 @@ export function testManageExecuteAtomicity(factory: TestFactory<Store>): void {
 			const newRetrieved = await store.lookup({ shape: Product, entry: newState.id, model: priceModel });
 
 			expect(newRetrieved).toBeUndefined();
+
+		}));
+
+		it("should roll back a mutation on failure", factory(async ({ store, generate }) => {
+
+			// a mutation issued by a failing task is discarded with it, leaving the resource as stored
+
+			const existing = await generate(products[0], Product);
+
+			await expect(store.execute(async (s) => {
+				await s.mutate({ entry: existing.id, shape: Product, state: { price: 0.04 } });
+				throw new Error("mutate rollback");
+			})).rejects.toThrow("mutate rollback");
+
+			const retrieved = await store.lookup({ shape: Product, entry: existing.id, model: priceModel });
+
+			expect(retrieved?.price).toBe(existing.price);
 
 		}));
 
@@ -283,6 +300,8 @@ export function testManageExecuteAtomicity(factory: TestFactory<Store>): void {
 
 			}));
 
+			// ;(cast) the rows destructure as tuples, each cell keeping its own type
+
 			([
 				["a synchronous throw", "TXN-OBS-006",
 					(): void => { throw new Error("observer failure"); }],
@@ -348,11 +367,18 @@ export function testManageExecuteIsolation(factory: TestFactory<Store>): void {
 
 		}));
 
+		// ;(cast) the rows destructure as tuples, each cell keeping its own type
+
 		it.each([
 			["update", (s: StoreClient, e: State<typeof Product>) => s.update({
 				entry: e.id,
 				shape: Product,
 				state: { ...e, price: 0.01 }
+			})],
+			["mutate", (s: StoreClient, e: State<typeof Product>) => s.mutate({
+				entry: e.id,
+				shape: Product,
+				state: { price: 0.03 }
 			})],
 			["insert", (s: StoreClient, e: State<typeof Product>) => s.insert({
 				entry: e.id,
@@ -405,7 +431,7 @@ export function testManageExecuteIsolation(factory: TestFactory<Store>): void {
 			it.each([
 				["A", "TXN-CONCUR-A"],
 				["B", "TXN-CONCUR-B"]
-			] as const)("should isolate a succeeding transaction from a concurrent one when %s fails", (failer, sku) => factory(async ({ store }) => {
+			])("should isolate a succeeding transaction from a concurrent one when %s fails", (failer, sku) => factory(async ({ store }) => {
 
 				const stateA = testProduct(`${sku}-A`, "Concurrent Tx A");
 				const stateB = testProduct(`${sku}-B`, "Concurrent Tx B");

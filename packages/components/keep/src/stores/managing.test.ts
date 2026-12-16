@@ -60,6 +60,7 @@ function stubStore(overrides: Partial<StoreClient> = {}): StoreClient {
 		lookup: retrieveStub(({ entry: e }) => ({ id: e, name: "n", price: 1 })),
 		create: createStub(),
 		update: vi.fn(async ({ entry: e }) => e),
+		mutate: vi.fn(async ({ entry: e }) => e),
 		delete: vi.fn(async ({ entry: e }) => e),
 		insert: vi.fn(async ({ entry: e }) => e),
 		remove: vi.fn(async ({ entry: e }) => e),
@@ -97,11 +98,13 @@ describe("createManagingStore", () => {
 			const store = manage(inner);
 			await store.create({ entry: catalogue, shape: Catalogue, model: { items: {} }, state: fullState });
 			await store.update({ entry, shape, state: fullState });
+			await store.mutate({ entry, shape, state: { price: 2 } });
 			await store.delete({ entry, shape });
 			await store.insert({ entry, shape, state: fullState });
 			await store.remove({ entry, shape });
 			expect(inner.create).toHaveBeenCalledTimes(1);
 			expect(inner.update).toHaveBeenCalledTimes(1);
+			expect(inner.mutate).toHaveBeenCalledWith({ entry, shape, state: { price: 2 } });
 			expect(inner.delete).toHaveBeenCalledTimes(1);
 			expect(inner.insert).toHaveBeenCalledTimes(1);
 			expect(inner.remove).toHaveBeenCalledTimes(1);
@@ -166,14 +169,15 @@ describe("createManagingStore", () => {
 			expect(observer).not.toHaveBeenCalled();
 		});
 
-		it("should notify with upsert flag on create/update/insert", async () => {
+		it("should notify with upsert flag on create/update/mutate/insert", async () => {
 			const store = manage();
 			const observer = vi.fn<StoreObserver>();
 			store.observe(observer);
 			await store.create({ entry: catalogue, shape: Catalogue, model: { items: {} }, state: fullState });
 			await store.update({ entry, shape, state: fullState });
+			await store.mutate({ entry, shape, state: { price: 2 } });
 			await store.insert({ entry, shape, state: fullState });
-			expect(observer).toHaveBeenCalledTimes(3);
+			expect(observer).toHaveBeenCalledTimes(4);
 			expect(observer).toHaveBeenCalledWith({ [entry]: true });
 		});
 
@@ -198,6 +202,7 @@ describe("createManagingStore", () => {
 				state: fullState
 			})],
 			["update", store => store.update({ entry, shape, state: fullState })],
+			["mutate", store => store.mutate({ entry, shape, state: { price: 2 } })],
 			["delete", store => store.delete({ entry, shape })]
 		];
 
@@ -205,6 +210,7 @@ describe("createManagingStore", () => {
 			const inner = stubStore({
 				create: vi.fn(async () => undefined),
 				update: vi.fn(async () => undefined),
+				mutate: vi.fn(async () => undefined),
 				delete: vi.fn(async () => undefined)
 			});
 			const store = manage(inner);
@@ -392,6 +398,21 @@ describe("createManagingStore", () => {
 			});
 		});
 
+		it("should forward a mutation issued inside a task and batch its event", async () => {
+			const inner = stubStore();
+			const store = manage(inner);
+			const observer = vi.fn<StoreObserver>();
+			store.observe(observer);
+
+			await store.execute(async s => {
+				await s.mutate({ entry: entryB, shape, state: { price: 2 } });
+				expect(observer).not.toHaveBeenCalled();
+			});
+
+			expect(inner.mutate).toHaveBeenCalledWith({ entry: entryB, shape, state: { price: 2 } });
+			expect(observer).toHaveBeenCalledExactlyOnceWith({ [entryB]: true });
+		});
+
 		it("should not notify observer during task execution", async () => {
 			const store = manage();
 			const observer = vi.fn<StoreObserver>();
@@ -551,10 +572,11 @@ describe("createManagingStore", () => {
 			const store = createManagingStore({ execute });
 			await store.create({ entry: catalogue, shape: Catalogue, model: { items: {} }, state: fullState });
 			await store.update({ entry, shape, state: fullState });
+			await store.mutate({ entry, shape, state: { price: 2 } });
 			await store.delete({ entry, shape });
 			await store.insert({ entry, shape, state: fullState });
 			await store.remove({ entry, shape });
-			expect(execute.calls).toHaveLength(5);
+			expect(execute.calls).toHaveLength(6);
 		});
 
 		it("should wrap the entire task in the supplied execute opt and not re-wrap inner calls", async () => {
@@ -570,6 +592,7 @@ describe("createManagingStore", () => {
 					state: { ...fullState, id: entryA }
 				});
 				await s.update({ entry: entryB, shape, state: fullState });
+				await s.mutate({ entry: entryB, shape, state: { price: 2 } });
 			});
 
 			expect(execute.calls).toHaveLength(1);

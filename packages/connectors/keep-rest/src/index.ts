@@ -26,16 +26,18 @@
  * | {@link Store.lookup lookup} | `GET` | — | Template in query string; `404` → `undefined`; `virtual` rejected | `model`, response |
  * | {@link Store.create create} | `POST` | — | Child IRI from `Location`; `409` → `undefined` | `model`, `state` |
  * | {@link Store.update update} | `PUT` | — | Conditional; `404` → `undefined` | `state` |
+ * | {@link Store.mutate mutate} | `PATCH` | — | Conditional; `404` → `undefined` | `state`, stated members only |
  * | {@link Store.delete delete} | `DELETE` | — | Conditional; `404` → `undefined` | — |
  * | {@link Store.insert insert} | `PUT` | `handling=lenient` | Unconditional upsert | `state` |
  * | {@link Store.remove remove} | `DELETE` | `handling=lenient` | Unconditional; `404` silently ignored | — |
  *
  * > [!IMPORTANT]
- * > Each mutating HTTP verb is shared by a conditional and an unconditional method, disambiguated through the
+ * > `PUT` and `DELETE` are each shared by a conditional and an unconditional method, disambiguated through the
  * > RFC 7240 `Prefer` request header:
  * >
  * > - **Conditional** ({@link Store.update update} via `PUT`, {@link Store.delete delete} via `DELETE`) send bare
- * >   requests, so the server rejects a missing target with `404`.
+ * >   requests, so the server rejects a missing target with `404`. {@link Store.mutate mutate} via `PATCH` is
+ * >   conditional too and has no unconditional counterpart.
  * > - **Unconditional** ({@link Store.insert insert} via `PUT`, {@link Store.remove remove} via `DELETE`) send
  * >   `Prefer: handling=lenient`, so a `PUT` against a missing resource becomes an upsert and a `DELETE` against one
  * >   succeeds silently.
@@ -66,10 +68,10 @@
  * `virtual` lookup is rejected with a {@link !RangeError RangeError} before any request is sent: the REST contract
  * carries no such flag, and the service alone decides which resources it derives rather than holds.
  *
- * IRIs on the origin of `entry` travel in root-relative form (`/…`), both in request templates and states and in
- * {@link Store.lookup lookup} responses. Root-relative references in a response are resolved against the origin of
- * `entry`, so the service may return them in place of absolute IRIs. Any other relative reference is rejected by
- * response validation.
+ * IRIs on the origin of `entry` travel in root-relative form (`/…`), in request templates, states and patches as well
+ * as in {@link Store.lookup lookup} responses. Root-relative references in a response are resolved against the origin
+ * of `entry`, so the service may return them in place of absolute IRIs. Response validation rejects any other
+ * relative reference, since the store can't tell which base the service resolved it against.
  *
  * > [!IMPORTANT]
  * > `entry` parameters MUST be bare absolute IRIs with no query string (`?…`) or fragment (`#…`). A query string
@@ -82,6 +84,9 @@
  * default, {@link Store.lookup lookup} responses are also validated against the shape narrowed by the caller's
  * `model`. Failures reject with a {@link @grafctory/core!TraceError | TraceError} carrying `"invalid model"`,
  * `"invalid state"`, or `"invalid response"`, per the unified {@link Store} error channel.
+ *
+ * A {@link Store.mutate mutate} patch is checked locally on the members it states alone, as only the service holds the
+ * members it leaves out. The service must hold the resource as changed to its shape, and reject the request if not.
  *
  * The bounds of the {@link StoreScope | retrieval scope} are enforced locally as well, so a rejected template never
  * reaches the service. The scope is closed by default, and the `scope` option of {@link createRESTStore} sets wider
@@ -108,7 +113,7 @@ import type { Store, StoreScope } from "@grafctory/keep";
 import { createManagingStore } from "@grafctory/keep/managing";
 import { createValidatingStore } from "@grafctory/keep/validating";
 import { encodeTemplate, type Template } from "@grafctory/qest/model";
-import { decodeResource, encodeResource } from "@grafctory/qest/state";
+import { decodeResource, encodePatch, encodeResource } from "@grafctory/qest/state";
 
 
 /**
@@ -294,6 +299,30 @@ export function createRESTStore({
 
 		},
 
+		mutate({ entry, state }) {
+
+			return remote(entry, {
+
+				method: "PATCH",
+
+				headers: {
+					"Content-Type": "application/json"
+				},
+
+				body: encodePatch(state, { base: getIRIBase(entry) })
+
+			}).then(() => {
+
+				return entry;
+
+			}).catch(e => {
+
+				return isProblem(e, NotFound) ? undefined : Promise.reject(e);
+
+			});
+
+		},
+
 		delete({ entry }) {
 
 			return remote(entry, {
@@ -392,7 +421,9 @@ export function createRESTStore({
 	 * @returns true if `error` is an object whose `status` matches the expected code; false otherwise
 	 */
 	function isProblem(error: unknown, status: number): boolean {
+
 		return isObject(error) && error.status === status;
+
 	}
 
 	/**
@@ -430,7 +461,9 @@ export function createRESTStore({
 	 * @returns The `range;q=<quality>` token
 	 */
 	function weighted(range: string, quality: number): string {
+
 		return `${range};q=${Number(quality.toFixed(3))}`;
+
 	}
 
 }

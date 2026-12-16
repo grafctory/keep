@@ -65,6 +65,7 @@ describe("createValidatingStore", () => {
 			lookup: retrieveStub(({ entry: e }) => ({ id: e, name: "n", price: 1 })),
 			create: vi.fn(async ({ entry: e }) => e),
 			update: vi.fn(async ({ entry: e }) => e),
+			mutate: vi.fn(async ({ entry: e }) => e),
 			delete: vi.fn(async ({ entry: e }) => e),
 			insert: vi.fn(async ({ entry: e }) => e),
 			remove: vi.fn(async ({ entry: e }) => e),
@@ -79,6 +80,7 @@ describe("createValidatingStore", () => {
 			["detail", (s, e) => s.lookup({ entry: e, shape, model: fullModel })],
 			["create", (s, e) => s.create({ entry: e, shape: Catalogue, model: { items: {} }, state: fullState })],
 			["update", (s, e) => s.update({ entry: e, shape, state: fullState })],
+			["mutate", (s, e) => s.mutate({ entry: e, shape, state: { price: 2 } })],
 			["delete", (s, e) => s.delete({ entry: e, shape })],
 			["insert", (s, e) => s.insert({ entry: e, shape, state: fullState })],
 			["remove", (s, e) => s.remove({ entry: e, shape })]
@@ -192,6 +194,60 @@ describe("createValidatingStore", () => {
 			const store = createValidatingStore(inner);
 			await store.create({ entry: catalogue, shape: () => Catalogue, model: { items: {} }, state: fullState });
 			expect(inner.create).toHaveBeenCalledOnce();
+		});
+
+	});
+
+	// Patch validation: mutate holds only the members a patch states to the shape, leaving the resource as changed
+	// to the wrapped store, which alone knows the members the patch leaves out.
+	describe("patch validation", () => {
+
+		const Linked = resource({
+			id: id(),
+			name: required(string()),
+			note: optional(string()),
+			target: optional(reference(Target)),
+			mirror: optional(reference(Target), { foreign: true })
+		});
+
+		it.each([
+			["stating some members of the shape", shape, { price: 2 }],
+			["stating no member", shape, {}],
+			["holding a required member as undefined", shape, { name: undefined, price: 2 }],
+			["stating an id matching the entry", shape, { id: entry, price: 2 }],
+			["deleting an optional member as null", Linked, { note: null }],
+			["deleting an optional member as a vacuous value", Linked, { note: [] }],
+			["stating a link", Linked, { target: "http://example.com/targets/1" }]
+		] as const)("should forward a patch %s as it stands", async (_, patched, state) => {
+			const inner = stubStore();
+			const store = createValidatingStore(inner);
+			// ;(cast) test fixture: rows pair each patch with its own shape, which the delta type can't correlate
+			await expect(store.mutate({ entry, shape: patched, state: state as never })).resolves.toBe(entry);
+			expect(inner.mutate).toHaveBeenCalledWith({ entry, shape: patched, state });
+		});
+
+		it("should relay an undefined result for a missing resource", async () => {
+			const store = createValidatingStore(stubStore({ mutate: vi.fn(async () => undefined) }));
+			await expect(store.mutate({ entry, shape, state: { price: 2 } })).resolves.toBeUndefined();
+		});
+
+		it.each([
+			["a member of the wrong type", shape, { price: "cheap" }],
+			["a member the shape doesn't declare", shape, { unknown: "x" }],
+			["a required member held as null", shape, { name: null }],
+			["a required member held as a vacuous value", shape, { name: [] }],
+			["a foreign member", Linked, { mirror: "http://example.com/targets/1" }],
+			["an id differing from the entry", shape, { id: "http://example.com/products/2" }],
+			["an id held as null", shape, { id: null }],
+			["an inline captive batch", captor, captiveBatch],
+			["a value that is no patch at all", shape, "patch"]
+		] as const)("should reject %s with TraceError before forwarding", async (_, patched, state) => {
+			const inner = stubStore();
+			const store = createValidatingStore(inner);
+			// ;(cast) test fixture: a patch the delta type rejects, to exercise the runtime check
+			await expect(store.mutate({ entry, shape: patched, state: state as never }))
+				.rejects.toBeInstanceOf(TraceError);
+			expect(inner.mutate).not.toHaveBeenCalled();
 		});
 
 	});

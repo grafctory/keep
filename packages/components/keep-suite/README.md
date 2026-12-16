@@ -62,8 +62,8 @@ describe("my-connector", () => testStore({
 > aggregates alike. A [@grafctory/keep](https://github.com/grafctory/keep) store is closed by default, so the `open`
 > callback MUST build the store with a default `scope` open to all of them, as in the example above.
 
-The suite registers sub-suites for retrieval, create, update, delete, insert, remove, transactions, mutation events, and
-lifecycle. See the [API reference](https://grafctory.github.io/keep/modules/_grafctory_keep-suite.html) for the full list.
+The suite registers sub-suites for retrieval, every write operation, transactions, mutation events, and lifecycle. See
+the [API reference](https://grafctory.github.io/keep/modules/_grafctory_keep-suite.html) for the full list.
 Filter sub-suites or individual tests with `target` and `ignore`. Patterns are matched as substrings against the full
 test path (well-known sub-suite tag plus inner `describe`/`it` names, joined by ` > `):
 

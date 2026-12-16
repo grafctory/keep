@@ -150,6 +150,52 @@ import { type Column, column, columns as derive, type Schema } from "./schema.js
 
 
 /**
+ * The term standing for an absent grouping key in the join variables, which no stored key resolves to.
+ */
+const absent = named("urn:x-metreeca:keep:absent");
+
+/**
+ * The temporal datatypes compared as typed values (§3). Any other temporal form is ordered as an opaque string.
+ */
+const temporals = [xsd.dateTime, xsd.date, xsd.time];
+
+/**
+ * The processing-type tiers ranking a sort key, lowest first (§5.7.5).
+ *
+ * Each tier states both the condition its values meet and the range variants storing them, so a key is tested only
+ * for the tiers its range admits. The last tier takes every value the others reject: its condition is never evaluated.
+ */
+const tiers: readonly Tier[] = [
+
+	{
+		holds: value => eq(datatype(value), reference(xsd.boolean)),
+		admits: variant => variant.kind === "boolean",
+		typed: false
+	},
+
+	{
+		holds: isNumeric,
+		admits: variant => variant.kind === "number",
+		typed: true
+	},
+
+	{
+		holds: value => isIn(datatype(value), temporals.map(reference)),
+		admits: variant => variant.kind === "string" && temporals.some(temporal => temporal === variant.datatype),
+		typed: true
+	},
+
+	{
+		holds: () => boolean(true),
+		admits: variant => variant.kind === "dictionary" || variant.kind === "string"
+			&& variant.datatype !== sh.IRI && !temporals.some(temporal => temporal === variant.datatype),
+		typed: false
+	}
+
+];
+
+
+/**
  * The queued requests sharing one query plan: the same field, a structurally equal query and the same locale.
  *
  * The group is the unit the select pass batches on: its requests share the plan's variables, and the owner column
@@ -194,6 +240,37 @@ export type Group = {
 	readonly items: readonly Deferred<Select>[];
 
 }
+
+/**
+ * Encodes the batched `select` query covering every request of a group.
+ *
+ * @param scope The variable scope shared with the decoder, allocating the group's solution slots
+ * @param group The group to encode, pairing the requests sharing a {@link Flake | query plan} with that plan
+ *
+ * @returns The batched `select` query covering every request in `group`
+ */
+export function encode(
+	scope: Scope<Variable>,
+	group: Group
+): SPARQL {
+
+	const context = settle(scope, group);
+
+	const { flake, items } = group;
+
+	// a `limit` spans every owner bound in a query, so a windowed plan over several owners runs one arm per
+	// owner, each windowing its own members, under an outer query restating the ordering over their union: the
+	// arms project the ordering keys the outer query reads, which an unprojected key would leave unbound
+
+	return (isNumber(flake.offset) || isNumber(flake.limit)) && items.length > 1
+		? select(wildcard(),
+			where(union(items.map(item => query(context, [item], true)))),
+			orderBy(asc(variable(context.owner)), ordering(context))
+		)
+		: query(context, items, false);
+
+}
+
 
 /**
  * The settled context of a group's query: what every clause reads, decided once per group.
@@ -291,83 +368,6 @@ type Tier = {
 	readonly typed: boolean;
 
 };
-
-
-/**
- * The term standing for an absent grouping key in the join variables, which no stored key resolves to.
- */
-const absent = named("urn:x-metreeca:keep:absent");
-
-/**
- * The temporal datatypes compared as typed values (§3). Any other temporal form is ordered as an opaque string.
- */
-const temporals = [xsd.dateTime, xsd.date, xsd.time];
-
-/**
- * The processing-type tiers ranking a sort key, lowest first (§5.7.5).
- *
- * Each tier states both the condition its values meet and the range variants storing them, so a key is tested only
- * for the tiers its range admits. The last tier takes every value the others reject: its condition is never evaluated.
- */
-const tiers: readonly Tier[] = [
-
-	{
-		holds: value => eq(datatype(value), reference(xsd.boolean)),
-		admits: variant => variant.kind === "boolean",
-		typed: false
-	},
-
-	{
-		holds: isNumeric,
-		admits: variant => variant.kind === "number",
-		typed: true
-	},
-
-	{
-		holds: value => isIn(datatype(value), temporals.map(reference)),
-		admits: variant => variant.kind === "string" && temporals.some(temporal => temporal === variant.datatype),
-		typed: true
-	},
-
-	{
-		holds: () => boolean(true),
-		admits: variant => variant.kind === "dictionary" || variant.kind === "string"
-			&& variant.datatype !== sh.IRI && !temporals.some(temporal => temporal === variant.datatype),
-		typed: false
-	}
-
-];
-
-
-/**
- * Encodes the batched `select` query covering every request of a group.
- *
- * @param scope The variable scope shared with the decoder, allocating the group's solution slots
- * @param group The group to encode, pairing the requests sharing a {@link Flake | query plan} with that plan
- *
- * @returns The batched `select` query covering every request in `group`
- */
-export function encode(
-	scope: Scope<Variable>,
-	group: Group
-): SPARQL {
-
-	const context = settle(scope, group);
-
-	const { flake, items } = group;
-
-	// a `limit` spans every owner bound in a query, so a windowed plan over several owners runs one arm per
-	// owner, each windowing its own members, under an outer query restating the ordering over their union: the
-	// arms project the ordering keys the outer query reads, which an unprojected key would leave unbound
-
-	return (isNumber(flake.offset) || isNumber(flake.limit)) && items.length > 1
-		? select(wildcard(),
-			where(union(items.map(item => query(context, [item], true)))),
-			orderBy(asc(variable(context.owner)), ordering(context))
-		)
-		: query(context, items, false);
-
-}
 
 
 //// Context //////////////////////////////////////////////////////////////////////////////////////////////////////////

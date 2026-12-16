@@ -123,6 +123,7 @@ export function createManagingStore({
 
 		create: request => notify(({ mutated }) => execute(store => store.create(request).then(mutated))),
 		update: request => notify(({ mutated }) => execute(store => store.update(request).then(mutated))),
+		mutate: request => notify(({ mutated }) => execute(store => store.mutate(request).then(mutated))),
 		delete: request => notify(({ deleted }) => execute(store => store.delete(request).then(deleted))),
 
 		insert: request => notify(({ mutated }) => execute(store => store.insert(request).then(mutated))),
@@ -163,6 +164,7 @@ export function createManagingStore({
 
 				create: request => store.create(request).then(mutated),
 				update: request => store.update(request).then(mutated),
+				mutate: request => store.mutate(request).then(mutated),
 				delete: request => store.delete(request).then(deleted),
 
 				insert: request => store.insert(request).then(mutated),

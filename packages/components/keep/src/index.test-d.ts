@@ -18,7 +18,7 @@ import { reference } from "@grafctory/blue/reference";
 import { id, multiple, optional, required, resource } from "@grafctory/blue/resource";
 import { string } from "@grafctory/blue/string";
 import type { Optional } from "@grafctory/core";
-import type { Value } from "@grafctory/qest/state";
+import type { Reference, Value } from "@grafctory/qest/state";
 import { describe, expectTypeOf, test } from "vitest";
 import type { StoreClient } from "./index.js";
 
@@ -182,6 +182,41 @@ describe("StoreClient", () => {
 		test("rejects a state valuing a member outside its range", async () => {
 			// @ts-expect-error a string member valued by a number
 			(client: StoreClient) => client.update({ entry, shape: Product, state: { name: 42 } });
+		});
+
+	});
+
+	describe("mutate", () => {
+
+		test("admits a state leaving required members out", async () => {
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: {} });
+		});
+
+		test("admits a state holding a member as null, a required one included", async () => {
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: { name: null, vendor: null } });
+		});
+
+		test("admits a state stating its identifier", async () => {
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: { id: entry, name: "x" } });
+		});
+
+		test("rejects a state holding the identifier as null", async () => {
+			// @ts-expect-error the identifier may not be deleted
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: { id: null } });
+		});
+
+		test("rejects a state valuing a member outside its range", async () => {
+			// @ts-expect-error a string member valued by a number
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: { name: 42 } });
+		});
+
+		test("rejects a state naming a member the shape doesn't declare", async () => {
+			// @ts-expect-error a member the shape doesn't declare
+			(client: StoreClient) => client.mutate({ entry, shape: Product, state: { unknown: "x" } });
+		});
+
+		test("resolves to the entry or to undefined", async () => {
+			expectTypeOf<ReturnType<StoreClient["mutate"]>>().toEqualTypeOf<Promise<Optional<Reference>>>();
 		});
 
 	});

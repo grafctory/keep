@@ -41,6 +41,8 @@ export function testManageObserve(factory: TestFactory<Store>): void {
 
 		describe("notifications", () => {
 
+			// ;(cast) the rows destructure as tuples, each cell keeping its own type
+
 			it.each([
 				["create of a new resource", "OBS-001", true,
 					(s: StoreClient, p: ReturnType<typeof testProduct>) => created(s, {
@@ -68,12 +70,20 @@ export function testManageObserve(factory: TestFactory<Store>): void {
 
 			})());
 
+			// ;(cast) the rows destructure as tuples, each cell keeping its own type
+
 			it.each([
 				["update", true,
 					(s: StoreClient, e: State<typeof Product>) => s.update({
 						entry: e.id,
 						shape: Product,
 						state: { ...e, price: 55.55 }
+					})],
+				["mutate", true,
+					(s: StoreClient, e: State<typeof Product>) => s.mutate({
+						entry: e.id,
+						shape: Product,
+						state: { price: 44.44 }
 					})],
 				["insert", true,
 					(s: StoreClient, e: State<typeof Product>) => s.insert({
@@ -114,19 +124,36 @@ export function testManageObserve(factory: TestFactory<Store>): void {
 
 			}));
 
-			it("should not notify when update misses the resource", factory(async ({ store }) => {
+			// ;(cast) the rows destructure as tuples, each cell keeping its own type
 
-				// a conditional update that resolves undefined mutates nothing, so no event fires
+			it.each([
+				["update", "OBS-MISS-001",
+					(s: StoreClient, p: ReturnType<typeof testProduct>) => s.update({
+						entry: p.id,
+						shape: Product,
+						state: p
+					})],
+				["mutate", "OBS-MISS-002",
+					(s: StoreClient, p: ReturnType<typeof testProduct>) => s.mutate({
+						entry: p.id,
+						shape: Product,
+						state: { price: 44.44 }
+					})]
+			] as const)("should not notify when %s misses the resource", (_op, sku, mutate) => factory(async ({
+				store
+			}) => {
 
-				const missing = testProduct("OBS-MISS-001", "Missing Update Product");
+				// a conditional write that resolves undefined mutates nothing, so no event fires
+
+				const missing = testProduct(sku, `Missing ${sku}`);
 
 				const { changes } = collect(store);
 
-				await store.update({ entry: missing.id, shape: Product, state: missing });
+				await mutate(store, missing);
 
 				expect(changes).toHaveLength(0);
 
-			}));
+			})());
 
 		});
 

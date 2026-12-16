@@ -151,7 +151,8 @@ export type SPARQLStoreOptions = {
  * transaction state. Inside {@link Store.execute | execute}, the task receives a {@link StoreClient} bound to a single
  * repository transaction: its mutations are buffered and flushed to the repository as one update when the task
  * completes, then committed with the transaction. Queries within the task do not observe the task's own pending
- * mutations, so a read depending on a write must run in a separate `execute` call.
+ * mutations, so a read depending on a write must run in a separate `execute` call. The same holds for
+ * {@link Store.mutate | mutate}, which checks its patch against the stored resource without the task's pending writes.
  *
  * > [!IMPORTANT]
  * > **Transaction Isolation** — Determined by the supplied {@link Repository}: native transactions keep the reads of

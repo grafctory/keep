@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { dictionary } from "@grafctory/blue/dictionary";
+import { number } from "@grafctory/blue/number";
 import { reference } from "@grafctory/blue/reference";
 import {
 	id,
@@ -22,16 +24,19 @@ import {
 	type Property,
 	required,
 	resource,
-	type ResourceShape
+	type ResourceShape,
+	type
 } from "@grafctory/blue/resource";
-import { string } from "@grafctory/blue/string";
+import { string, text } from "@grafctory/blue/string";
+import { union } from "@grafctory/blue/union";
 import { eager } from "@grafctory/blue/value";
-import type { Lazy } from "@grafctory/core";
+import { isNumber, type Lazy, type Optional } from "@grafctory/core";
+import { type Trace, TraceError } from "@grafctory/core/trace";
 import type { Query, Slot, Template } from "@grafctory/qest/model";
-import type { Reference } from "@grafctory/qest/state";
+import type { Reference, Resource } from "@grafctory/qest/state";
 import { describe, expect, it, vi } from "vitest";
 import type { StoreScope } from "../index.js";
-import { createBroker, mint } from "./batching.core.js";
+import { createBroker, merge, mint, outline } from "./batching.core.js";
 import {
 	type Broker,
 	createBatchingStore,
@@ -343,6 +348,173 @@ describe("createBatchingStore", () => {
 
 			await expect(store.update({ entry, shape, state: { id: "http://example.com/other" } }))
 				.rejects.toThrow(RangeError);
+
+		});
+
+	});
+
+	describe("mutate", () => {
+
+		function ordered(resource: Resource): Optional<Trace> {
+			return !isNumber(resource.start) || !isNumber(resource.end) || resource.start <= resource.end ? undefined
+				: ["expected start not after end"];
+		}
+
+		const Span = resource({ validators: [ordered] }, {
+			id: id(),
+			name: required(string()),
+			note: optional(string()),
+			start: optional(number()),
+			end: optional(number())
+		});
+
+		const stored = { id: entry, name: "span", note: "kept", start: 1, end: 5 };
+
+		// backs the store with stub handlers: `detect` reports the entry as present or not, `detail` resolves the
+		// stored state, and `modify` resolves to the target entry; `detailed` and `modified` capture what reached
+		// the handlers
+
+		function spanStore(present: boolean = true) {
+
+			const detailed: Detail[] = [];
+			const modified: Modify[] = [];
+
+			const store = createBatchingStore({
+				async detect(batch) { batch.forEach(d => d.resolve(present)); },
+				async detail(batch) {
+					batch.forEach(d => {
+						detailed.push(d.request);
+						d.resolve(stored);
+					});
+				},
+				async select() {},
+				async modify(batch) {
+					batch.forEach(d => {
+						modified.push(d.request);
+						d.resolve(d.request.entry);
+					});
+				}
+			});
+
+			return { store, detailed, modified };
+
+		}
+
+		it("hands the patch to the modify handler and resolves to the entry", async () => {
+
+			const { store, modified } = spanStore();
+
+			const result = await store.mutate({ entry, shape: Span, state: { note: "changed" } });
+
+			expect(result).toBe(entry);
+			expect(modified).toEqual([{ entry, shape: Span, patch: { note: "changed" } }]);
+
+		});
+
+		it("returns undefined for an absent resource without reading or mutating it", async () => {
+
+			const { store, detailed, modified } = spanStore(false);
+
+			const result = await store.mutate({ entry, shape: Span, state: { note: "changed" } });
+
+			expect(result).toBeUndefined();
+			expect(detailed).toEqual([]);
+			expect(modified).toEqual([]);
+
+		});
+
+		it("reads the stored state through the outline of the shape", async () => {
+
+			const { store, detailed } = spanStore();
+
+			await store.mutate({ entry, shape: Span, state: { note: "changed" } });
+
+			expect(detailed).toEqual([{
+				virtual: false,
+				entry,
+				shape: Span,
+				model: outline(Span),
+				locale: ["und"]
+			}]);
+
+		});
+
+		it.each([
+			["an empty patch", {}],
+			["a patch holding every member it names as undefined", { note: undefined }]
+		] as const)("resolves to the entry with nothing read or written for %s", async (_, patch) => {
+
+			const { store, detailed, modified } = spanStore();
+
+			const result = await store.mutate({ entry, shape: Span, state: patch });
+
+			expect(result).toBe(entry);
+			expect(detailed).toEqual([]);
+			expect(modified).toEqual([]);
+
+		});
+
+		it("returns undefined for an absent resource handed a patch stating no member", async () => {
+
+			const { store } = spanStore(false);
+
+			expect(await store.mutate({ entry, shape: Span, state: {} })).toBeUndefined();
+
+		});
+
+		it.each([
+			["deleting an optional member as null", { note: null }],
+			["deleting an optional member as a vacuous value", { note: [] }],
+			["stating an id matching the entry", { id: entry, note: "changed" }]
+		] as const)("hands over a patch %s as it stands", async (_, patch) => {
+
+			const { store, modified } = spanStore();
+
+			// ;(cast) test fixture: the delta type leaves out the vacuous values the runtime admits as deletions
+			await store.mutate({ entry, shape: Span, state: patch as never });
+
+			expect(modified).toEqual([{ entry, shape: Span, patch }]);
+
+		});
+
+		it.each([
+			["deleting a required member", { name: null }],
+			["deleting a required member as a vacuous value", { name: [] }],
+			["valuing a member outside its range", { note: 42 }],
+			["stating a member the shape doesn't declare", { unknown: "x" }],
+			["stating an id differing from the entry", { id: "http://example.com/other" }]
+		] as const)("rejects a patch %s with TraceError without mutating", async (_, patch) => {
+
+			const { store, modified } = spanStore();
+
+			// ;(cast) test fixture: patches the delta type may reject, to exercise the check on the merged state
+			await expect(store.mutate({ entry, shape: Span, state: patch as never }))
+				.rejects.toBeInstanceOf(TraceError);
+
+			expect(modified).toEqual([]);
+
+		});
+
+		it("rejects a patch breaking a check binding it to a member it leaves out", async () => {
+
+			const { store, modified } = spanStore();
+
+			// valid on its own, but past the stored `end` the patch never states
+
+			await expect(store.mutate({ entry, shape: Span, state: { start: 9 } }))
+				.rejects.toBeInstanceOf(TraceError);
+
+			expect(modified).toEqual([]);
+
+		});
+
+		it("accepts a patch a check passes on the merged state", async () => {
+
+			const { store, modified } = spanStore();
+
+			await store.mutate({ entry, shape: Span, state: { start: 9, end: 12 } });
+
+			expect(modified).toEqual([{ entry, shape: Span, patch: { start: 9, end: 12 } }]);
 
 		});
 
@@ -1263,6 +1435,135 @@ describe("createBroker", () => {
 			}
 
 		});
+
+	});
+
+});
+
+describe("outline", () => {
+
+	const Target = resource({ id: id(), name: required(string()) });
+	const Part = resource({ label: required(string()), notes: optional(dictionary(text())) });
+	const Twin = resource({ label: required(string()), notes: optional(dictionary(text())) });
+	const Spot = resource({ latitude: required(number()), longitude: required(number()) });
+
+	function member(range: Parameters<typeof optional>[0], constraints?: Parameters<typeof optional>[1]): Template {
+		return outline(resource({ slot: optional(range, constraints) }));
+	}
+
+	it("asks for the identifier and the class as they stand", async () => {
+		expect(outline(resource({ id: id(), kind: type() }))).toEqual({ id: {}, kind: {} });
+	});
+
+	it("asks for a plain value as it stands", async () => {
+		expect(member(string())).toEqual({ slot: {} });
+	});
+
+	it("asks for a multi-valued member in the form of its values", async () => {
+		expect(outline(resource({ slot: multiple(string()) }))).toEqual({ slot: {} });
+	});
+
+	it("asks for a link as the reference naming its target", async () => {
+		expect(member(reference(Target))).toEqual({ slot: {} });
+	});
+
+	it("asks for a captive link as the reference naming its target", async () => {
+		expect(member(reference(Target), { captive: true })).toEqual({ slot: {} });
+	});
+
+	it("asks for localised text as the whole dictionary", async () => {
+		expect(member(dictionary(text()))).toEqual({ slot: { "*": {} } });
+	});
+
+	it("asks for an embedded resource through the outline of its shape", async () => {
+		expect(member(Part)).toEqual({ slot: { label: {}, notes: { "*": {} } } });
+	});
+
+	it("asks for a union of plain values as it stands", async () => {
+		expect(member(union(string(), number()))).toEqual({ slot: {} });
+	});
+
+	it("asks for a union mixing forms with one alternative for each", async () => {
+		expect(member(union(string(), dictionary(text()), Part))).toEqual({
+			slot: {
+				"0": {},
+				"1": { "*": {} },
+				"2": { label: {}, notes: { "*": {} } }
+			}
+		});
+	});
+
+	it("asks for a union of embedded resources with no atomic alternative", async () => {
+		expect(member(union(Part, Spot))).toEqual({
+			slot: {
+				"0": { label: {}, notes: { "*": {} } },
+				"1": { latitude: {}, longitude: {} }
+			}
+		});
+	});
+
+	it("folds the variants of a union sharing a form into one alternative", async () => {
+		expect(member(union(string(), number(), Part, Twin))).toEqual({
+			slot: {
+				"0": {},
+				"1": { label: {}, notes: { "*": {} } }
+			}
+		});
+	});
+
+	it("leaves a foreign member out", async () => {
+		expect(outline(resource({
+			name: required(string()),
+			view: multiple(reference(Target), { foreign: true })
+		}))).toEqual({ name: {} });
+	});
+
+	it("resolves a deferred shape", async () => {
+		expect(outline(() => Target)).toEqual({ id: {}, name: {} });
+	});
+
+});
+
+describe("merge", () => {
+
+	const state = { id: "http://example.com/r", name: "kept", tags: ["a", "b"], part: { label: "old", size: 1 } };
+
+	it("replaces a member the patch states", async () => {
+		expect(merge(state, { name: "changed" })).toEqual({ ...state, name: "changed" });
+	});
+
+	it("adds a member the state doesn't hold", async () => {
+		expect(merge(state, { note: "new" })).toEqual({ ...state, note: "new" });
+	});
+
+	it("replaces a nested value whole, merging nothing below it", async () => {
+		expect(merge(state, { part: { label: "new" } })).toEqual({ ...state, part: { label: "new" } });
+	});
+
+	it.each([
+		["null", null],
+		["an empty array", []],
+		["an empty object", {}],
+		["an object holding vacuous values alone", { und: [] }]
+	] as const)("deletes a member held as %s", async (_, absence) => {
+		expect(merge(state, { tags: absence })).toEqual({ id: state.id, name: state.name, part: state.part });
+	});
+
+	it("keeps a member the patch holds as undefined", async () => {
+		expect(merge(state, { name: undefined })).toEqual(state);
+	});
+
+	it("keeps every member an empty patch leaves out", async () => {
+		expect(merge(state, {})).toEqual(state);
+	});
+
+	it("leaves the state itself untouched", async () => {
+
+		const original = { name: "kept", note: "kept" };
+
+		merge(original, { name: "changed", note: null });
+
+		expect(original).toEqual({ name: "kept", note: "kept" });
 
 	});
 

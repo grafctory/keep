@@ -70,9 +70,10 @@ import type { Store, StoreScope } from "../index.js";
  * - **coalescing** — concurrent retrievals for the same key resolve from a single delegate fetch, and a failed
  *   retrieval or one finding no resource is never cached, so a later retrieval re-fetches;
  * - **read-after-write coherence** — a retrieval never returns content staler than the latest write made through this
- *   store: {@link Store.create create}, {@link Store.update update}, {@link Store.delete delete},
- *   {@link Store.insert insert} and {@link Store.remove remove} invalidate matching entries, and a
- *   retrieval overlapping an in-progress write to the same entry is served from the delegate without being cached;
+ *   store: {@link Store.create create}, {@link Store.update update}, {@link Store.mutate mutate},
+ *   {@link Store.delete delete}, {@link Store.insert insert} and {@link Store.remove remove} invalidate matching
+ *   entries, and a retrieval overlapping an in-progress write to the same entry is served from the delegate without
+ *   being cached;
  * - **commit coherence** — writes committed through {@link Store.execute execute}, by other clients sharing the
  *   delegate, or signalled by the backend invalidate matching entries on commit, for as long as the store stays open
  *   ({@link Store.close close} ends further invalidation).
@@ -163,7 +164,7 @@ export function createCachingStore(store: Store, {
 
 	}>();
 
-	// Tracks entries with at least one in-flight wrapper-initiated write. Reads of these entries bypass the
+	// tracks entries with at least one in-flight wrapper-initiated write. Reads of these entries bypass the
 	// cache entirely: they still query the delegate, but their result is not stored. This closes the window
 	// between a lookup call resolving with a pre-commit value and the reactive observer firing on commit, during
 	// which the cache would otherwise hold a stale-but-fresh-looking record.
@@ -171,7 +172,7 @@ export function createCachingStore(store: Store, {
 	const writing = new Map<Reference, number>();
 
 
-	// Reactive invalidation: subscribe to the delegate's mutation events and drop matching records on commit.
+	// reactive invalidation: subscribe to the delegate's mutation events and drop matching records on commit.
 	// Covers writes routed through `execute`, writes from other clients sharing the delegate, and backends that
 	// emit storage-level events. The subscription is released by `close()` so the delegate does not retain a
 	// reference to a discarded wrapper.
@@ -205,6 +206,12 @@ export function createCachingStore(store: Store, {
 		update({ entry, shape, state }) {
 
 			return write(entry, () => store.update({ entry, shape, state }));
+
+		},
+
+		mutate({ entry, shape, state }) {
+
+			return write(entry, () => store.mutate({ entry, shape, state }));
 
 		},
 
@@ -284,7 +291,7 @@ export function createCachingStore(store: Store, {
 		miss: () => Promise<Optional<V>>
 	): Promise<Optional<V>> {
 
-		// Bypass the cache while a write to this entry is in flight: still query the delegate so the caller
+		// bypass the cache while a write to this entry is in flight: still query the delegate so the caller
 		// gets a value, but do not store the result: it is liable to be the pre-commit snapshot that the
 		// reactive observer would invalidate moments later
 
@@ -294,7 +301,7 @@ export function createCachingStore(store: Store, {
 
 		} else {
 
-			// Cache key layout: `<entry>\x00<canonical-model>\x00<locale>\x00<limit>\x00<virtual>`. `canonical`
+			// cache key layout: `<entry>\x00<canonical-model>\x00<locale>\x00<limit>\x00<virtual>`. `canonical`
 			// walks the model bottom-up, sorting object keys and (already-canonical) array elements, so models
 			// differing only in ordering share a key. The locale segment is serialised verbatim (order preserved,
 			// since the priority list is order-significant) with omitted and empty lists collapsing to `[]`. The
@@ -348,9 +355,11 @@ export function createCachingStore(store: Store, {
 				// record installed after an intervening invalidate
 
 				function evict(): void {
+
 					if ( cache.get(key)?.value === value ) {
 						cache.delete(key);
 					}
+
 				}
 
 				cache.set(key, {

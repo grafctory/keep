@@ -27,8 +27,9 @@ import { validate } from "@grafctory/blue";
 import type { ResourceShape } from "@grafctory/blue/resource";
 import { blueprint, type Match } from "@grafctory/blue/value";
 import { error, type Lazy, type Optional } from "@grafctory/core";
+import type { Relay } from "@grafctory/core/relay";
 import { isNestedIRI } from "@grafctory/core/resource";
-import { TraceError } from "@grafctory/core/trace";
+import { type Trace, TraceError } from "@grafctory/core/trace";
 import { immutable } from "@grafctory/core/values";
 import type { Template } from "@grafctory/qest/model";
 import { isReference, type Reference, type Resource } from "@grafctory/qest/state";
@@ -52,6 +53,11 @@ import type { Store, StoreClient, StoreScope } from "../index.js";
  * - `state` is validated as a resource with captive expansion capped at depth `0`, so inline captive batches are
  *   rejected; {@link StoreClient.create create} validates it against the shape of the collected resources, and
  *   {@link StoreClient.update update} and {@link StoreClient.insert insert} against the supplied shape
+ * - the `state` of {@link StoreClient.mutate mutate} is validated as a partial update, and only the members it states
+ *   are held to the shape. A patch is rejected with a {@link @grafctory/core!TraceError | TraceError} if it deletes a
+ *   required member, states an undeclared or foreign member or an inline captive batch, or carries an `id` other
+ *   than `entry`. The wrapped client must then hold the resource as changed to the shape as a whole, since only it
+ *   knows the stored members the patch leaves out and the constraints binding them to the stated ones
  *
  * The `trusted` option controls whether {@link StoreClient.lookup lookup} responses are re-validated against the
  * shape, as narrowed by the caller's `model`. It defaults to `false`, the safe choice for connectors whose source may
@@ -118,7 +124,7 @@ export function createValidatingStore(store: StoreClient, {
 				// ;(cast) blue types the validated copy by its own `Delivery` inference rather than by the `Match`
 				// the store states; the copy is returned, rather than the raw response, as it carries the verdict
 
-				return (trusted || result === undefined ? immutable(result) : validate(result, { shape, model })({
+				return (trusted || result === undefined ? immutable(result) : validate(result, { shape, scope: model })({
 					value: value => value,
 					trace: trace => { throw new TraceError("invalid response", trace ?? []); }
 				})) as Optional<Match<typeof shape, typeof model>>;
@@ -147,12 +153,12 @@ export function createValidatingStore(store: StoreClient, {
 			// the validator hands back the state itself where it passes, so the typed input is relayed as it
 			// stands once the check has run, the blueprint being resolved at runtime rather than typed
 
-			validate($state, { shape: plan, depth: 0 })({
-				value: () => undefined,
-				trace: trace => { throw new TraceError("invalid state", trace ?? []); }
+			return store.create({
+				entry: $entry,
+				shape,
+				model: $model,
+				state: assertState($state, validate($state, { shape: plan, depth: 0 }))
 			});
-
-			return store.create({ entry: $entry, shape, model: $model, state: $state });
 
 		},
 
@@ -165,10 +171,25 @@ export function createValidatingStore(store: StoreClient, {
 				entry: $entry,
 				shape,
 
-				state: validate(assertIdentity($entry, state), { shape, depth: 0 })({
-					value: () => state,
-					trace: trace => { throw new TraceError("invalid state", trace ?? []); }
-				})
+				state: assertState(state, validate(assertIdentity($entry, state), { shape, depth: 0 }))
+
+			});
+
+		},
+
+		async mutate({ entry, shape, state }) {
+
+			const $entry = assertEntry(entry);
+
+			// only the members the patch states are checked here: the resource as changed is held to the shape by
+			// whoever holds the members the patch leaves out, the wrapped store or the service behind it
+
+			return store.mutate({
+
+				entry: $entry,
+				shape,
+
+				state: assertState(state, validate(state, { shape, scope: "patch", entry: $entry, depth: 0 }))
 
 			});
 
@@ -190,10 +211,7 @@ export function createValidatingStore(store: StoreClient, {
 				entry: $entry,
 				shape,
 
-				state: validate(assertIdentity($entry, state), { shape, depth: 0 })({
-					value: () => state,
-					trace: trace => { throw new TraceError("invalid state", trace ?? []); }
-				})
+				state: assertState(state, validate(assertIdentity($entry, state), { shape, depth: 0 }))
 
 			});
 
@@ -236,11 +254,23 @@ export function createValidatingStore(store: StoreClient, {
 
 	}
 
+	function assertState<T>(state: T, validation: Relay<{
+		readonly value: unknown
+		readonly trace: Optional<Trace>
+	}>): T {
+
+		return validation({
+			value: () => state,
+			trace: trace => { throw new TraceError("invalid state", trace ?? []); }
+		});
+
+	}
+
 	function assertModel<T extends Template>(model: T, shape: Lazy<ResourceShape>, {
 		stats, depth, limit
 	}: StoreScope): T {
 
-		return validate<T>(model, { shape, model: true, stats, depth, limit })({
+		return validate<T>(model, { shape, scope: "model", stats, depth, limit })({
 			value: value => value,
 			trace: trace => { throw new TraceError("invalid model", trace ?? []); }
 		});

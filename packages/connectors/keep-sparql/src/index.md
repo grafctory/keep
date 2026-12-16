@@ -264,10 +264,12 @@ be skolemised before the store reads it, or every embedded resource and the cont
 # Modify
 
 One SPARQL 1.1 update per batch, one operation per request in submission order: a `link` inserts the membership edge
-alone; a `state` clears the entry's owned triples and inserts the state; no `state` deletes the entry together with
-its embedded and captive descendants, whose own triples go with it, while every other resource it links stays.
+alone; a `patch` clears the edges of the members it states, embedded resources under them included, and inserts the
+values it holds for them, leaving the entry's type and every other member as stored; a `state` clears the entry's
+owned triples and inserts the state; a request carrying none of them deletes the entry together with its embedded
+and captive descendants, whose own triples go with it, while every other resource it links stays.
 
-Clearing and deleting walk the plan once each into the **steps** reaching the edges they act on: the stored type of
+Clearing, patching and deleting walk the plan into the **steps** reaching the edges they act on: the stored type of
 each resource variant declaring one, and the forward and reverse edges of each admitted property, each step carrying
 the edges leading to its subject, keyed on branch identity. A clearing update reads its `delete` template and its
 `where` arms off the same steps, one arm per owned edge, so they cannot drift apart and matched rows add up across

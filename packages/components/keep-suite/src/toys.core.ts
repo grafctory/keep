@@ -22,7 +22,7 @@ import { getIRIParent } from "@grafctory/core/resource";
 import { TraceError } from "@grafctory/core/trace";
 import { immutable } from "@grafctory/core/values";
 import type { StoreClient } from "@grafctory/keep";
-import { isReference, type Reference, type Resource } from "@grafctory/qest/state";
+import { isReference, type Patch, type Reference, type Resource } from "@grafctory/qest/state";
 import {
 	base,
 	Categories,
@@ -47,11 +47,11 @@ import json from "./toys.json" with { type: "json" };
  */
 export const collections: {
 
-	readonly categories: readonly State<typeof Category>[];
-	readonly vendors: readonly State<typeof Vendor>[];
-	readonly products: readonly State<typeof Product>[];
-	readonly images: readonly State<typeof Image>[];
-	readonly videos: readonly State<typeof Video>[];
+	readonly categories: readonly State<typeof Category>[]
+	readonly vendors: readonly State<typeof Vendor>[]
+	readonly products: readonly State<typeof Product>[]
+	readonly images: readonly State<typeof Image>[]
+	readonly videos: readonly State<typeof Video>[]
 
 } = (() => {
 
@@ -77,6 +77,7 @@ export const collections: {
 
 
 	function verify<T extends Lazy<ResourceShape>>(resources: readonly unknown[], shape: T): readonly State<T>[] {
+
 		return resources.map(resource => validate(resource, { shape, depth: 0 })({
 			// ;(cast) blue types the validated value by its own Instance, which the local mirror matches at every
 			// concrete shape but which the compiler cannot relate to it over a generic one
@@ -84,6 +85,7 @@ export const collections: {
 			value: v => v as unknown as State<T>,
 			trace: t => error(new TraceError("failed validation", t ?? []))
 		}));
+
 	}
 
 })();
@@ -98,10 +100,10 @@ export const collections: {
  */
 export const catalogues: {
 
-	readonly resources: State<typeof Resources>;
-	readonly categories: State<typeof Categories>;
-	readonly vendors: State<typeof Vendors>;
-	readonly products: State<typeof Products>;
+	readonly resources: State<typeof Resources>
+	readonly categories: State<typeof Categories>
+	readonly vendors: State<typeof Vendors>
+	readonly products: State<typeof Products>
 
 } = (() => {
 
@@ -137,6 +139,7 @@ export const catalogues: {
 		label: string,
 		members: ReadonlyArray<{ readonly id: Reference }>
 	): State<S> {
+
 		return validate({
 
 			id,
@@ -151,6 +154,7 @@ export const catalogues: {
 			value: v => v as unknown as State<S>,
 			trace: t => error(new TraceError("failed validation", t ?? []))
 		});
+
 	}
 
 })();
@@ -324,6 +328,7 @@ export function testProduct(
 	name: string,
 	overrides?: Partial<State<typeof Product>>
 ): State<typeof Product> {
+
 	return {
 
 		id: `${base}products/${sku}`,
@@ -347,6 +352,7 @@ export function testProduct(
 		...overrides
 
 	};
+
 }
 
 
@@ -357,13 +363,16 @@ export function testProduct(
  *
  * The typed draft a write takes leaves out the absence forms (`undefined`, `[]`, `{}`, `{ und: [] }`) a test states to
  * assert their removal, and the malformed states a test expects rejected; both are handed to the store as they stand.
+ * A patch is admitted too, including the `null` members it states to delete them.
  *
  * @param state - The state a test states
  *
  * @returns The same state, admitted by every write
  */
-export function loose(state: Resource): never {
+export function loose(state: Patch): never {
+
 	return state as never; // ;(cast) the suite exercises the runtime contract beyond what the draft type admits
+
 }
 
 /**
@@ -376,10 +385,12 @@ export function loose(state: Resource): never {
  * @throws {@link !Error Error} When no catalogue collects the resources of `shape`
  */
 export function catalogueOf(shape: Lazy<ResourceShape>): Lazy<ResourceShape> {
+
 	return shape === Product ? Products
 		: shape === Vendor ? Vendors
 			: shape === Category ? Categories
-				: error(new Error(`no catalogue collects shape <${getShapeId(shape)}>`));
+				: error(new Error(`unknown catalogue for shape <${getShapeId(shape)}>`));
+
 }
 
 /**
@@ -396,16 +407,20 @@ export function catalogueOf(shape: Lazy<ResourceShape>): Lazy<ResourceShape> {
  */
 export function created(store: StoreClient, { entry, shape, state }: {
 
-	readonly entry: Reference;
-	readonly shape: Lazy<ResourceShape>;
-	readonly state: Resource;
+	readonly entry: Reference
+	readonly shape: Lazy<ResourceShape>
+	readonly state: Resource
 
 }): Promise<Optional<Reference>> {
+
 	return store.create({
 		entry: getIRIParent(entry) ?? error(new Error(`unexpected root entry <${entry}>`)),
 		shape: catalogueOf(shape),
-		model: { members: {} } as never, // ;(cast) the catalogue is resolved at runtime, so its slice can't be held to
-										 // it
+
+		// ;(cast) the catalogue is resolved at runtime, so its slice can't be held to it
+
+		model: { members: {} } as never,
 		state: loose({ id: entry, ...state })
 	});
+
 }

@@ -28,7 +28,7 @@
  *    by the model may be handed to the `select` handler through {@link Broker.select}
  *  - **`select`** — materialises each {@link Select} collection against its `query`; element resources reached
  *    by the query may be handed to the `detail` handler through {@link Broker.detail}
- *  - **`modify`** — creates, updates, or deletes each {@link Modify} target, or links it to a collection
+ *  - **`modify`** — creates, updates, patches or deletes each {@link Modify} target, or links it to a collection
  *
  * Retrieval is driven by the requested `model` and `query`, not by the stored graph. A `detail` handler issues a
  * `select` for each multi-valued member its model reaches, and a `select` handler issues a `detail` for each element
@@ -46,16 +46,18 @@
  * @module
  */
 
+import { validate } from "@grafctory/blue";
 import type { Property, ResourceShape } from "@grafctory/blue/resource";
 import { blueprint, collection, type Match } from "@grafctory/blue/value";
 import { isString, type Lazy, type Optional } from "@grafctory/core";
 import type { Tag } from "@grafctory/core/language";
+import { TraceError } from "@grafctory/core/trace";
 import { immutable } from "@grafctory/core/values";
 import type { Query, Slot, Template } from "@grafctory/qest/model";
-import type { Reference, Resource, Value } from "@grafctory/qest/state";
+import type { Patch, Reference, Resource, Value } from "@grafctory/qest/state";
 import { fill } from "../index.core.js";
 import type { StoreClient, StoreScope } from "../index.js";
-import { createBroker, mint } from "./batching.core.js";
+import { createBroker, merge, mint, outline } from "./batching.core.js";
 
 
 /**
@@ -163,16 +165,18 @@ export type Select<T extends Query<Slot> = Query<Slot>> = {
 /**
  * Resource mutation request.
  *
- * Carries the `entry` to mutate (of `shape`) and the target `state` to persist. A present `state` creates or updates
- * the entry, and an omitted `state` deletes it. A request carrying a `link` instead adds `item` to the collection
- * held by `entry` under `property`, leaving the rest of the entry unchanged. Resolves to the {@link Reference} of the
- * mutated entry.
+ * Carries the `entry` to mutate (of `shape`) and at most one of `state`, `patch` and `link`. A `state` creates or
+ * updates the entry. A `patch` changes only the members it states, and leaves every other member of the entry
+ * unchanged. A stated member holding a value replaces the stored one, while one holding `null` or a vacuous value is
+ * deleted. A `link` adds `item` to the collection held by `entry` under `property`, leaving the rest of the entry
+ * unchanged. A request carrying none of them deletes the entry. Resolves to the {@link Reference} of the mutated entry.
  */
 export type Modify = {
 
 	readonly entry: Reference
 	readonly shape: Lazy<ResourceShape>
 	readonly state?: Resource
+	readonly patch?: Patch
 
 	readonly link?: {
 
@@ -316,10 +320,11 @@ export type Broker = {
 	/**
 	 * Enqueue a {@link Modify} request.
 	 *
-	 * Mutates unconditionally, with no existence precondition. A present `state` upserts the entry, creating it if
-	 * absent. An omitted `state` deletes the entry, and is a no-op if the entry is absent.
+	 * Mutates unconditionally, with no existence precondition. A `state` upserts the entry, creating it if absent, and
+	 * a `patch` writes the members it states whether the entry exists or not. A request carrying none of `state`,
+	 * `patch` and `link` deletes the entry together with its embedded and captive descendants, if the entry exists.
 	 *
-	 * @param request The entry and target state to persist, or the collection link to add
+	 * @param request The entry and target state to persist, the patch to apply, or the collection link to add
 	 *
 	 * @returns A promise resolving to the {@link Reference} of the mutated entry, settled once the owning
 	 * batch has completed
@@ -340,6 +345,16 @@ export type Broker = {
  * except for a `virtual` lookup, which goes straight to the `detail` handler. `create` mints the identifier of the new
  * resource, if its state names none, and links it to the collecting resource as a new collection member.
  *
+ * `mutate` probes for existence too, then reads the stored resource through the `detail` handler, applies the patch
+ * to it and holds the outcome to the shape as a whole, checks binding several members included. Only then does the
+ * `modify` handler receive the patch, to write the members it states and no other. A patch stating no member resolves
+ * to its entry with nothing read or written.
+ *
+ * > [!WARNING]
+ * > `mutate` checks the patch against the resource as stored when it runs. Only a transaction around the call keeps
+ * > another writer from changing the resource between that read and the write. The read doesn't see the writes still
+ * > buffered by the transaction the call runs in, so the patch is checked without them.
+ *
  * The `modify` handler receives only requests whose `state` carries no `id` other than their `entry`. A request
  * failing this check is rejected on its own, and the rest of the batch still applies. If the `modify` handler throws,
  * the error rejects every request in its batch.
@@ -351,6 +366,7 @@ export type Broker = {
  *
  * @throws {@link !RangeError RangeError} If an update or insert `state` carries an `id` that differs from its `entry`,
  *     or if a create `state` member filling an identifier slot is not a single path segment
+ * @throws {@link @grafctory/core!TraceError | TraceError} If a `mutate` patch leaves the resource breaking its shape
  */
 export function createBatchingStore(handlers: {
 
@@ -450,9 +466,8 @@ export function createBatchingStore(handlers: {
 
 		async create({ entry, shape, model, state }) {
 
-			// the new resource is stored under the identifier its state names, or under one minted for it off the
-			// blueprint of the collection; either way it is the resource probed for existence and written, not the
-			// collection
+			// the new resource is stored under the identifier its state names or one minted off the collection
+			// blueprint, and it is the resource probed for existence and written, not the collection
 
 			const target = collection(shape, model);
 			const plan = blueprint(shape, model);
@@ -487,6 +502,22 @@ export function createBatchingStore(handlers: {
 
 		},
 
+		async mutate({ entry, shape, state: patch }) {
+
+			// a patch stating no member changes nothing, so it is settled on the presence of the entry alone;
+			// otherwise the stored state is read as a write may state it, so that the resource as changed is held
+			// to the shape as a whole before only the stated members are handed over to be written
+
+			return !await broker.detect({ entry }) ? undefined
+				: Object.values(patch).every(value => value === undefined) ? entry
+					: broker.detail({ virtual: false, entry, shape, model: outline(shape), locale: ["und"] })
+						.then(stored => validate(merge(stored, patch), { shape, entry, depth: 0 })({
+							value: () => broker.modify({ entry, shape, patch }),
+							trace: trace => { throw new TraceError("invalid state", trace ?? []); }
+						}));
+
+		},
+
 		async delete({ entry, shape }) {
 
 			return await broker.detect({ entry })
@@ -497,11 +528,15 @@ export function createBatchingStore(handlers: {
 
 
 		insert(insert) {
+
 			return broker.modify(insert);
+
 		},
 
 		remove(remove) {
+
 			return broker.modify(remove);
+
 		}
 
 	});

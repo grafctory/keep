@@ -121,7 +121,12 @@ the property's own value rather than an omission.
 
 # Persist
 
-Applies to mutation suites: `create`, `insert`, `update`, `remove`, `delete`.
+Applies to mutation suites: `create`, `insert`, `update`, `mutate`, `remove`, `delete`.
+
+- **Partial updates**: `mutate` MUST show, for at least one slot of each primary-axis leaf, that a stated member is
+	replaced whole, that `null`, `[]` and `{}` delete it, and that a member left out or held as `undefined` is kept as
+	stored; it MUST also show that a patch deleting a required member, stating a foreign member or naming another
+	resource is rejected and leaves the resource untouched
 
 - **Union state encoding**: every mutation file MUST cover both the optional single union (`Vendor.address`) and the
 	multi-valued union (`Vendor.contacts`), exercising each admitting slot against both a **primitive variant** (for
@@ -130,7 +135,9 @@ Applies to mutation suites: `create`, `insert`, `update`, `remove`, `delete`.
 	branch is fixed by matching it against the declared variants and MUST single out exactly one (§3.2); `create` MUST
 	also cover the **literal-variant unions** `Vendor.score` (decimal / grade) and `Vendor.certified` (boolean / decimal /
 	grade / year), where the branch is chosen purely by value-domain membership, plus rejection of an **unsatisfiable**
-	state value matching no variant. An ambiguous state value (matching several variants) is unreachable with the suite's
+	state value matching no variant. `mutate` MUST cover the same literal-variant unions through **variant switches**
+	(decimal to grade, boolean to year and the like), asserting that the value stored under the previous branch is
+	retracted whatever datatype it was written with. An ambiguous state value (matching several variants) is unreachable with the suite's
 	deliberately-disjoint shapes
 - **Absence semantics**: `insert` and `update` MUST explicitly exercise `prop: undefined`, `prop: []`, `prop: {}`, and
 	`prop: { und: [] }` for at least one slot of each admitting primary-axis leaf (scalar, array, localised, union),

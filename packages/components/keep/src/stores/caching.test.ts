@@ -125,6 +125,15 @@ describe("createCachingStore", () => {
 				});
 			},
 
+			mutate(request) {
+				calls.push("mutate");
+				const result = overrides.mutate?.(request) ?? Promise.resolve(request.entry);
+				return result.then(value => {
+					if ( value !== undefined ) { signal(request.entry, true); }
+					return value;
+				});
+			},
+
 			delete(request) {
 				calls.push("delete");
 				const result = overrides.delete?.(request) ?? Promise.resolve(request.entry);
@@ -657,6 +666,11 @@ describe("createCachingStore", () => {
 				shape,
 				state: {}
 			}), undefined],
+			["mutate", { mutate: () => Promise.resolve(undefined) }, store => store.mutate({
+				entry: "/x",
+				shape,
+				state: {}
+			}), undefined],
 			["delete", { delete: () => Promise.resolve(undefined) }, store => store.delete({
 				entry: "/x",
 				shape
@@ -674,6 +688,17 @@ describe("createCachingStore", () => {
 			const store = createCachingStore(MockStore(override));
 
 			expect(await call(store)).toBe(expected);
+
+		});
+
+		it("should forward a mutation patch to the delegate as stated", async () => {
+
+			const mutate = vi.fn(async ({ entry }: { readonly entry: Reference }) => entry);
+			const store = createCachingStore(MockStore({ mutate }));
+
+			await store.mutate({ entry: "/x", shape, state: { name: "x", note: null } });
+
+			expect(mutate).toHaveBeenCalledWith({ entry: "/x", shape, state: { name: "x", note: null } });
 
 		});
 
@@ -829,6 +854,7 @@ describe("createCachingStore", () => {
 		const mutators: ReadonlyArray<readonly [string, (store: StoreClient) => Promise<unknown>]> = [
 			["create", store => store.create(creation("/products/1"))],
 			["update", store => store.update({ entry: "/products/1", shape, state: {} })],
+			["mutate", store => store.mutate({ entry: "/products/1", shape, state: {} })],
 			["delete", store => store.delete({ entry: "/products/1", shape })],
 			["insert", store => store.insert({ entry: "/products/1", shape, state: {} })],
 			["remove", store => store.remove({ entry: "/products/1", shape })]

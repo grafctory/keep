@@ -97,6 +97,7 @@ export function optionsToTerms(value: Options, range: Range): readonly (null | T
  * @throws {@link !RangeError RangeError} If `shape` is a union shape
  */
 export function valuesToTerms(values: Values, shape: Shape): readonly Term[] {
+
 	switch ( shape.kind ) {
 
 		case "boolean":
@@ -125,20 +126,26 @@ export function valuesToTerms(values: Values, shape: Shape): readonly Term[] {
 
 			return some(values).filter(isReference).map(value => named(value));
 
-		case "resource":
+		case "resource": {
 
 			const id = getShapeId(shape);
 
-			return some(values).filter(v => isObject(v)).flatMap(value => {
+			return some(values).filter(value => isObject(value)).flatMap(value => {
+
 				const node = id !== undefined ? value[id] : undefined;
+
 				return isReference(node) ? [named(node)] : isVacuous(value) ? [] : [named()];
+
 			});
+
+		}
 
 		case "union": // a range variant is always a flattened branch, never a union
 
 			throw new RangeError(`unsupported union variant`);
 
 	}
+
 }
 
 /**
@@ -155,6 +162,7 @@ export function valuesToTerms(values: Values, shape: Shape): readonly Term[] {
  * @throws {@link !RangeError RangeError} If `shape` is a resource or union shape, neither of which types a scalar
  */
 export function valueToTerm(value: Value, shape: Shape): Term {
+
 	switch ( shape.kind ) {
 
 		case "boolean":
@@ -188,6 +196,7 @@ export function valueToTerm(value: Value, shape: Shape): Term {
 			throw new RangeError(`unsupported union variant for value <${String(value)}>`);
 
 	}
+
 }
 
 
@@ -201,6 +210,9 @@ export function valueToTerm(value: Value, shape: Shape): Term {
  * takes an IRI, any other string variant a typed literal, as its lexical form. A localised variant takes its coalesced
  * label (§6.2), a language-tagged or plain literal, as a string. A reference variant takes an IRI.
  *
+ * Some backends drop the trailing zeros of the seconds of an `xsd:dateTime`. The milliseconds are restored where the
+ * pattern of `shape` requires them, so a timestamp reads back in the form it was written in and still matches it.
+ *
  * @param term The solution term to convert
  * @param shape The range variant the term was read under
  *
@@ -209,6 +221,7 @@ export function valueToTerm(value: Value, shape: Shape): Term {
  * @throws {@link !RangeError RangeError} If `shape` is a resource or union shape, neither of which types a scalar
  */
 export function termToValue(term: Term, shape: Shape): undefined | Value {
+
 	switch ( shape.kind ) {
 
 		case "boolean":
@@ -223,7 +236,9 @@ export function termToValue(term: Term, shape: Shape): undefined | Value {
 
 			return shape.datatype === sh.IRI
 				? term.kind === "named" ? term.iri : undefined
-				: term.kind === "typed" ? term.text : undefined;
+				: term.kind !== "typed" ? undefined
+					: term.datatype === xsd.dateTime ? precise(term.text, shape.pattern)
+						: term.text;
 
 		case "dictionary":
 
@@ -242,6 +257,7 @@ export function termToValue(term: Term, shape: Shape): undefined | Value {
 			throw new RangeError(`unsupported union variant`);
 
 	}
+
 }
 
 /**
@@ -258,6 +274,7 @@ export function termToValue(term: Term, shape: Shape): undefined | Value {
  * @throws {@link !RangeError RangeError} If `value` is a blank node
  */
 export function termToReference(value: Term): undefined | Reference {
+
 	if ( value.kind === "blank" ) {
 
 		throw new RangeError(`unsupported blank node <_:${value.label}>`);
@@ -271,6 +288,7 @@ export function termToReference(value: Term): undefined | Reference {
 		return undefined;
 
 	}
+
 }
 
 /**
@@ -289,6 +307,7 @@ export function termToReference(value: Term): undefined | Reference {
  * stands for a scalar value a computed cell can carry, as neither is told by a datatype the transform could yield
  */
 export function computedToValue(value: Term): Value {
+
 	if ( value.kind === "blank" ) {
 
 		throw new RangeError(`unsupported blank node <_:${value.label}>`);
@@ -314,6 +333,7 @@ export function computedToValue(value: Term): Value {
 		return value.text;
 
 	}
+
 }
 
 /**
@@ -335,5 +355,26 @@ export function coalesce(terms: readonly Term[], locale: readonly Tag[]): readon
 	const winning = locale.find(tag => tagged.some(term => term.language === tag));
 
 	return tagged.filter(term => term.language === winning).map(term => term.text);
+
+}
+
+
+/**
+ * Restores the milliseconds of a date and time where the shape it is read under requires them.
+ *
+ * A backend may return an `xsd:dateTime` in a shorter form of the same value, without the trailing zeros of its
+ * seconds. The text is padded to milliseconds only if it breaks `pattern` as read and matches it once padded. A
+ * value the shape already admits is thus never rewritten, whatever form the backend returned it in.
+ */
+function precise(text: string, pattern: undefined | string | RegExp): string {
+
+	const padded = text.replace(
+		/^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d{1,2}))?(Z|[+-]\d{2}:\d{2})?$/,
+		(_, head: string, fraction: string = "", zone: string = "") => `${head}.${fraction.padEnd(3, "0")}${zone}`
+	);
+
+	const format = pattern === undefined ? undefined : new RegExp(pattern);
+
+	return format !== undefined && !format.test(text) && format.test(padded) ? padded : text;
 
 }

@@ -13,7 +13,8 @@ interface to support a new SPARQL backend.
 > [!IMPORTANT]
 > **Transaction Isolation** — Determined by the supplied `Repository`: each connector documents the level it provides
 > on its factory function. Mutations issued within a store transaction are always buffered and applied as a single
-> update on commit.
+> update on commit. Reads within the transaction don't see its pending mutations, so a partial update made inside it
+> is checked against the resource as stored, without the earlier mutations of the same transaction.
 
 > [!IMPORTANT]
 > **Mutation Events** — Limited to mutations issued through the store; mutations from other clients on the underlying

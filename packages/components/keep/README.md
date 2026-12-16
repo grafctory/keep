@@ -140,7 +140,20 @@ await store.update({
 		vendor: "http://example.com/vendors/acme"
 	}
 });
+
+// partial update: each stated member is replaced whole, one held as null is deleted, the others are kept
+
+await store.mutate({
+	entry: "http://example.com/products/42", shape: ProductShape, state: {
+		price: 34.99
+	}
+});
 ```
+
+`update` and `mutate` resolve to `undefined` if the resource doesn't exist. The resource as changed by `mutate` must
+still match its shape, so a change deleting a required member is rejected with a `TraceError`. The members a change
+leaves out are checked as stored, so a store that buffers its writes inside an `execute` task checks them without the
+earlier writes of that task, which reach the backend only once the task completes.
 
 ## Deleting Resources
 
@@ -217,6 +230,7 @@ function createMyStore(): Store {
 
 		create({ entry, shape, model, state }) { /* create under the collection, return the new entry or undefined */ },
 		update({ entry, shape, state }) { /* update if present, return entry or undefined */ },
+		mutate({ entry, shape, state }) { /* patch the stated members if present, return entry or undefined */ },
 		delete({ entry, shape }) { /* delete if present, return entry or undefined */ },
 
 		insert({ entry, shape, state }) { /* upsert unconditionally, return entry */ },
@@ -243,6 +257,12 @@ A connector factory takes a `scope` option of its own and hands it on here. The 
 backend's transaction primitive, and MUST call the task with a store client dedicated to that transaction. A
 non-transactional backend supplies an `execute` applying the task directly to the client, and documents that a failing
 task does not roll back. `close` is optional, and defaults to a no-op for a backend holding nothing to release.
+
+`createValidatingStore` checks only the members a `mutate` patch states, as only the backend knows the members it
+leaves out. The backend MUST hold the resource as changed to its shape before writing it, and reject the change with a
+`TraceError` if it fails. A client built on `createBatchingStore` from
+[@grafctory/keep/batching](https://grafctory.github.io/keep/modules/_grafctory_keep.batching.html) makes this check
+for the backend, which then needs no check of its own before writing the members a patch states.
 
 All errors reach the caller as promise rejections through the unified store error channel: `RangeError` for malformed
 entries, `TraceError` for shape validation failures, `Problem` for network, storage, or other processing failures.

@@ -15,7 +15,7 @@
  */
 
 import { reference } from "@grafctory/blue/reference";
-import { id, multiple, required, resource } from "@grafctory/blue/resource";
+import { id, multiple, optional, required, resource } from "@grafctory/blue/resource";
 import { string } from "@grafctory/blue/string";
 import { decodeBase64 } from "@grafctory/core/base64";
 import { TraceError } from "@grafctory/core/trace";
@@ -91,6 +91,7 @@ describe("createRESTStore", () => {
 				state: { name: "X" }
 			})],
 			["update", (store, entry) => store.update({ entry, shape, state: { name: "X" } })],
+			["mutate", (store, entry) => store.mutate({ entry, shape, state: { name: "X" } })],
 			["delete", (store, entry) => store.delete({ entry, shape })],
 			["insert", (store, entry) => store.insert({ entry, shape, state: { name: "X" } })],
 			["remove", (store, entry) => store.remove({ entry, shape })]
@@ -714,6 +715,129 @@ describe("createRESTStore", () => {
 			await store.update({ entry: `${base}/products/1`, shape, state: { name: "Updated" } });
 
 			expect(observer).toHaveBeenCalledWith({ [`${base}/products/1`]: true });
+
+		});
+
+	});
+
+	describe("mutate", () => {
+
+		// a patch may leave out the required `name`, delete the optional `note` and link a `peer`
+
+		const Patched = resource({
+			id: id(),
+			name: required(string()),
+			note: optional(string()),
+			peer: optional(reference(shape))
+		});
+
+		it("should send PATCH request with the patch as JSON body and no Prefer header", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await store.mutate({ entry: `${base}/products/1`, shape: Patched, state: { note: "Mutated" } });
+
+			const [url, init] = fetcher.mock.calls[0];
+
+			expect(url).toBe(`${base}/products/1`);
+			expect(init?.method).toBe("PATCH");
+			expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
+			expect(init?.headers).not.toHaveProperty("Prefer");
+			expect(JSON.parse(init?.body as string)).toEqual({ note: "Mutated" });
+
+		});
+
+		it("should send a deleted member as null", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await store.mutate({ entry: `${base}/products/1`, shape: Patched, state: { note: null } });
+
+			expect(JSON.parse(fetcher.mock.calls[0][1]?.body as string)).toEqual({ note: null });
+
+		});
+
+		it("should internalise references in the patch against the entry base", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await store.mutate({ entry: `${base}/products/1`, shape: Patched, state: { peer: `${base}/products/2` } });
+
+			expect(JSON.parse(fetcher.mock.calls[0][1]?.body as string)).toEqual({ peer: "/products/2" });
+
+		});
+
+		it("should return entry on success", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+
+			expect(await store.mutate({ entry: `${base}/products/1`, shape, state: { name: "Mutated" } }))
+				.toBe(`${base}/products/1`);
+
+		});
+
+		it("should return undefined on 404", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(404));
+			const store = createRESTStore({ fetch: fetcher });
+
+			expect(await store.mutate({ entry: `${base}/products/999`, shape, state: { name: "X" } }))
+				.toBeUndefined();
+
+		});
+
+		it("should reject with Problem on server error", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(500));
+			const store = createRESTStore({ fetch: fetcher });
+
+			await expect(store.mutate({ entry: `${base}/products/1`, shape, state: { name: "X" } }))
+				.rejects.toMatchObject({ status: 500 });
+
+		});
+
+		it("should reject with TraceError on a patch that doesn't match the shape, before any request", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+
+			// ;(cast) test fixture: a patch the delta type rejects, to exercise the runtime check
+			await expect(store.mutate({ entry: `${base}/products/1`, shape, state: { name: 42 } as never }))
+				.rejects.toBeInstanceOf(TraceError);
+
+			expect(fetcher).not.toHaveBeenCalled();
+
+		});
+
+		it("should notify observer on mutate", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(204));
+			const store = createRESTStore({ fetch: fetcher });
+			const observer = vi.fn<StoreObserver>();
+
+			store.observe(observer);
+
+			await store.mutate({ entry: `${base}/products/1`, shape, state: { name: "Mutated" } });
+
+			expect(observer).toHaveBeenCalledWith({ [`${base}/products/1`]: true });
+
+		});
+
+		it("should not notify observer on 404", async () => {
+
+			const fetcher = mockFetcher(() => emptyResponse(404));
+			const store = createRESTStore({ fetch: fetcher });
+			const observer = vi.fn<StoreObserver>();
+
+			store.observe(observer);
+
+			await store.mutate({ entry: `${base}/products/999`, shape, state: { name: "X" } });
+
+			expect(observer).not.toHaveBeenCalled();
 
 		});
 

@@ -54,6 +54,9 @@ Pass a `fetch`-compatible transport as the `fetch` option to route requests thro
 one adding authentication headers. Pass `trusted: true` to skip validation of retrieval responses, but only when the
 remote service is trusted to deliver shape-conforming data.
 
+Partial updates through `mutate` travel as `PATCH` requests carrying only the members they change. They are checked
+locally on those members alone, so the service must hold the resource as changed to its shape and reject it if not.
+
 Lookups are checked locally against their
 [retrieval scope](https://grafctory.github.io/keep/types/_grafctory_keep.index.StoreScope.html) before any request is
 sent. The scope is closed by default, so a lookup stating none retrieves no linked resources and no collections. Pass a

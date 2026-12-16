@@ -61,6 +61,7 @@ import { testManageObserve } from "./manage/observe.js";
 import { testPersistCreate } from "./persist/create.js";
 import { testPersistDelete } from "./persist/delete.js";
 import { testPersistInsert } from "./persist/insert.js";
+import { testPersistMutate } from "./persist/mutate.js";
 import { testPersistRemove } from "./persist/remove.js";
 import { testPersistUpdate } from "./persist/update.js";
 import { testRetrieveCollection } from "./retrieve/collection.js";
@@ -106,6 +107,7 @@ export type StoreTestPatterns =
 	| "Persist"
 	| "PersistCreate"
 	| "PersistUpdate"
+	| "PersistMutate"
 	| "PersistDelete"
 	| "PersistInsert"
 	| "PersistRemove"
@@ -277,6 +279,7 @@ export function testStore(options: StoreTestOptions<Store>): void {
 
 		testPersistCreate,
 		testPersistUpdate,
+		testPersistMutate,
 		testPersistDelete,
 		testPersistInsert,
 		testPersistRemove,

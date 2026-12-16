@@ -173,7 +173,8 @@ Read visibility within a transaction depends on the connector's implementation s
 - Connectors that **emulate** atomicity by buffering mutations until commit (see [Write Semantics](#write-semantics))
 	deliberately bypass their buffer on read, so a transaction observes only the snapshot and not its own pending writes.
 	This is stricter than standard snapshot isolation but is a direct consequence of the buffer-and-flush pattern;
-	connectors adopting this pattern **must** document the restriction.
+	connectors adopting this pattern **must** document the restriction. The restriction reaches `mutate` too, which
+	checks a partial update against the stored resource without the pending writes of its own transaction.
 
 ## Write Semantics
 

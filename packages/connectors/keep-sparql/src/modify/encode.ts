@@ -20,14 +20,16 @@
  * Folds a batch of {@link Modify} requests into one SPARQL 1.1 update applied in submission order:
  *
  *  - a request carrying a `link` inserts the membership edge alone, leaving the entry's own state untouched;
+ *  - a request carrying a `patch` clears the members it states, embedded resources under them included, and inserts
+ *    the values it holds for them, leaving the entry's type and every other member untouched;
  *  - a request carrying a `state` clears the entry's owned triples and inserts the supplied state;
- *  - a request with no `state` deletes the entry together with its embedded and captive descendants.
+ *  - a request carrying none of them deletes the entry together with its embedded and captive descendants.
  *
  * The request's {@link Flake | plan} drives every structural decision. Forward and reverse predicates are both
  * written, foreign properties are left untouched, and embedded resources are written recursively while references
  * are written as links.
  *
- * Clearing and deleting walk the plan once each into the {@link Step | steps} reaching the edges they act on, and
+ * Clearing, patching and deleting walk the plan into the {@link Step | steps} reaching the edges they act on, and
  * every clause of the operation is read off those steps, so the `delete` template of a clearing update and the
  * `where` arms binding it can never drift apart. Clearing an entry scales with the number of triples it owns,
  * embedded resources included, rather than with the product of the values of its multi-valued properties, so
@@ -41,11 +43,12 @@
 import { getStateEntries, type Property, type ResourceShape } from "@grafctory/blue/resource";
 import { getShapeBranches, getStateBranch } from "@grafctory/blue/union";
 import { eager, type Shape } from "@grafctory/blue/value";
-import { isObject } from "@grafctory/core";
+import { isObject, opt } from "@grafctory/core";
+import { some } from "@grafctory/core/arrays";
 import type { Scope } from "@grafctory/core/scope";
 import { type Branch, type Flake, getFlakeVariant, isPropertyBranch } from "@grafctory/keep-flake";
 import type { Deferred, Modify } from "@grafctory/keep/batching";
-import type { Reference, Resource, Values } from "@grafctory/qest/state";
+import { isVacuous, type Patch, type Reference, type Resource, type Values } from "@grafctory/qest/state";
 import { named, type Named, rdf } from "@grafctory/trio";
 import { type SPARQL, type Variable } from "@grafctory/wire-sparql";
 import {
@@ -68,50 +71,6 @@ import { valuesToTerms } from "../terms.js";
 
 
 /**
- * One edge a plan walk reaches under an entry: the stored type of a resource, or the stored edge of a property,
- * each with the edges leading to its subject, so an arm built from the step binds every variable on its own.
- */
-type Step = {
-
-	/**
-	 * The edges reaching `subject` from the root entry.
-	 */
-	readonly path: readonly SPARQL[];
-
-	/**
-	 * The resource holding the edge.
-	 */
-	readonly subject: Variable | Named;
-
-} & (
-
-	| {
-
-	/**
-	 * The resource shape whose `rdf:type` triple the step reaches.
-	 */
-	readonly shape: ResourceShape;
-
-}
-
-	| {
-
-	/**
-	 * The property branch whose stored edge the step reaches.
-	 */
-	readonly branch: Branch & { readonly entry: Property };
-
-	/**
-	 * The variable the edge binds its stored object to.
-	 */
-	readonly object: Variable;
-
-}
-
-	);
-
-
-/**
  * Encodes a single SPARQL update covering every request in the batch.
  *
  * @param scope The variable allocator shared across every request's cleanup walk, keyed on
@@ -125,19 +84,20 @@ export function encode(
 	batch: readonly (Deferred<Modify> & { readonly flake: Flake })[]
 ): SPARQL {
 
-	return update(...batch.map(({ request: { entry, state, link }, flake }) =>
+	return update(...batch.map(({ request: { entry, state, patch, link }, flake }) =>
 		link !== undefined ? attach(entry, link)
-			: state === undefined ? remove(entry, flake)
-				: insert(entry, flake, state)
+			: patch !== undefined ? amend(entry, flake, patch)
+				: state === undefined ? remove(entry, flake)
+					: insert(entry, flake, state)
 	));
 
 
 	function attach(entry: Reference, { property, item }: {
-		readonly property: Property;
+		readonly property: Property
 		readonly item: Reference
 	}): SPARQL {
 
-		// the membership edge alone, in both directions the property declares: the entry's own state is left as it is
+		// the entry's own state is left as it is
 
 		return create(data(
 			forward([named(entry), property, named(item)]),
@@ -155,13 +115,41 @@ export function encode(
 	 */
 	function insert(entry: Reference, flake: Flake, state: Resource): SPARQL {
 
-		const owned = steps(scope, [], named(entry), flake, isOwn, isEmbedding);
+		return update(
+			clearing(steps(scope, [], named(entry), flake, isOwn, isEmbedding)),
+			create(data(content(entry, flake, state)))
+		);
+
+	}
+
+	/**
+	 * Clears the edges of the members a patch states and inserts the values it holds for them, leaving the class of
+	 * the entry and every other member as stored. The clearing follows the same steps as a full update, cut down to
+	 * the stated members and the embedded resources under them, so a member is replaced or deleted whole. A member
+	 * held as `null` or as a vacuous value is cleared and takes no value.
+	 */
+	function amend(entry: Reference, flake: Flake, patch: Patch): SPARQL {
+
+		const stated = getShapeBranches(flake.range.shape).flatMap(shape => shape.kind !== "resource" ? []
+			: getFlakeVariant(flake, shape).filter(isPropertyBranch).flatMap(branch =>
+				opt(patch[branch.path[branch.path.length-1]], values => [{ branch, values }], [])
+			)
+		);
+
+		const owned = stated.flatMap(({ branch }) => strides(scope, [], named(entry), branch, isOwn, isEmbedding));
+
+		const stating = stated.flatMap(({ branch, values }) => some(values ?? [])
+			.filter(value => !isVacuous(value))
+			.flatMap(value => opt(
+				getStateBranch(value, getShapeBranches(branch.entry.range.shape)),
+				variant => facts(named(entry), branch.entry, value, variant),
+				[]
+			))
+		);
 
 		return update(
-			deleet(group(...owned.map(step => fragment(...edges(step)))), where(union(...owned.map(step =>
-				fragment(...step.path, either(step))
-			)))),
-			create(data(content(entry, flake, state)))
+			owned.length === 0 ? nil() : clearing(owned),
+			stating.length === 0 ? nil() : create(data(fragment(...stating)))
 		);
 
 	}
@@ -176,8 +164,7 @@ export function encode(
 
 		const root = scope.resolve();
 
-		// wildcard patterns matching every triple incident on `?root` (outgoing then incoming),
-		// resolved once so the same variables bind in both the `delete` template and the `where` match
+		// resolved once, so the same variables bind in both the `delete` template and the `where` match
 
 		const wildcard = [
 			pattern([root, scope.resolve(), scope.resolve()]),
@@ -200,13 +187,28 @@ export function encode(
 
 
 	/**
+	 * The update clearing the edges a set of steps reaches: a `delete` template retracting each edge in both the
+	 * directions it declares, and a `where` union with one arm per step, starting with the edges leading to it.
+	 */
+	function clearing(owned: readonly Step[]): SPARQL {
+
+		return deleet(
+			group(...owned.map(step => fragment(...edges(step)))),
+			where(union(...owned.map(step => fragment(...step.path, either(step)))))
+		);
+
+	}
+
+	/**
 	 * The stored edges a step reaches: the `rdf:type` triple of a resource, or the forward and reverse edges of a
 	 * property, in the directions it declares, so a `delete` template built from them retracts both of them at once.
 	 */
 	function edges(step: Step): readonly SPARQL[] {
+
 		return "shape" in step
 			? [classed(step)]
 			: [forward([step.subject, step.branch.entry, step.object]), reverse([step.subject, step.branch.entry, step.object])];
+
 	}
 
 	/**
@@ -214,16 +216,20 @@ export function encode(
 	 * the stored directions of a property as alternatives, so a property declaring both matches a pair carrying either.
 	 */
 	function either(step: Step): SPARQL {
+
 		return "shape" in step
 			? classed(step)
 			: stored(step.subject, step.branch.entry, step.object);
+
 	}
 
 	/**
 	 * The `rdf:type` triple a resource step reaches, its class bound to the variable keyed on the resource shape.
 	 */
 	function classed({ subject, shape }: Step & { readonly shape: ResourceShape }): SPARQL {
+
 		return pattern([subject, named(rdf.type), scope.resolve(shape)]);
+
 	}
 
 	/**
@@ -236,65 +242,119 @@ export function encode(
 
 		return shape === undefined || shape.kind !== "resource" ? nil() : record(named(entry), shape, state);
 
+	}
 
-		function record(entry: Named, shape: ResourceShape, state: Resource): SPARQL {
+	/**
+	 * The triples recording a resource under its entry: the class lineage and the facts of every value it holds.
+	 */
+	function record(entry: Named, shape: ResourceShape, state: Resource): SPARQL {
 
-			// denormalise the class lineage as `rdf:type` triples (own `class` plus inherited `classes`),
-			// so an exact-match query on any supertype reaches the instance (class-lineage retrieval)
+		// denormalise the class lineage as `rdf:type` triples (own `class` plus inherited `classes`),
+		// so an exact-match query on any supertype reaches the instance (class-lineage retrieval)
 
-			return fragment(
-				shape.class !== undefined ? pattern([entry, named(rdf.type), named(shape.class)]) : nil(),
-				...(shape.classes ?? []).map(clazz => pattern([entry, named(rdf.type), named(clazz)])),
-				...getStateEntries(shape, state).flatMap(({ property, shape, value }) => facts(property, value, shape))
-			);
+		return fragment(
+			shape.class !== undefined ? pattern([entry, named(rdf.type), named(shape.class)]) : nil(),
+			...(shape.classes ?? []).map(clazz => pattern([entry, named(rdf.type), named(clazz)])),
+			...getStateEntries(shape, state).flatMap(({ property, shape, value }) =>
+				facts(entry, property, value, shape)
+			)
+		);
 
-			function facts(property: Property, values: Values, shape: Shape): readonly SPARQL[] {
-				switch ( shape.kind ) {
+	}
 
-					case "boolean":
-					case "number":
-					case "string":
-					case "dictionary":
+	/**
+	 * The triples stating the values a resource holds under a property, read as the variant of its range they
+	 * match: both stored directions of a link, and the record of an embedded resource along with the link to it.
+	 */
+	function facts(entry: Named, property: Property, values: Values, shape: Shape): readonly SPARQL[] {
 
-						return valuesToTerms(values, shape).map(term =>
-							forward([entry, property, term])
-						);
+		switch ( shape.kind ) {
 
-					case "reference":
+			case "boolean":
+			case "number":
+			case "string":
+			case "dictionary":
 
-						if ( property.foreign === true ) { return []; } else {
+				return valuesToTerms(values, shape).map(term =>
+					forward([entry, property, term])
+				);
 
-							return valuesToTerms(values, shape).filter(node => node.kind === "named").flatMap(node => [
-								forward([entry, property, node]),
-								reverse([entry, property, node])
-							]);
+			case "reference":
 
-						}
+				if ( property.foreign === true ) { return []; } else {
 
-					case "resource":
-
-						if ( !isObject(values) ) { return []; } else {
-
-							return valuesToTerms(values, shape).filter(node => node.kind === "named").flatMap(node => [
-								forward([entry, property, node]),
-								reverse([entry, property, node]),
-								record(node, shape, values)
-							]);
-
-						}
-
-					case "union": // a range variant is always a flattened branch, never a union
-
-						throw new RangeError(`unsupported union variant`);
+					return valuesToTerms(values, shape).filter(node => node.kind === "named").flatMap(node => [
+						forward([entry, property, node]),
+						reverse([entry, property, node])
+					]);
 
 				}
-			}
+
+			case "resource":
+
+				if ( !isObject(values) ) { return []; } else {
+
+					return valuesToTerms(values, shape).filter(node => node.kind === "named").flatMap(node => [
+						forward([entry, property, node]),
+						reverse([entry, property, node]),
+						record(node, shape, values)
+					]);
+
+				}
+
+			case "union": // a range variant is always a flattened branch, never a union
+
+				throw new RangeError(`unsupported union variant`);
 
 		}
 
 	}
 
 }
+
+
+/**
+ * One edge a plan walk reaches under an entry: the stored type of a resource, or the stored edge of a property,
+ * each with the edges leading to its subject, so an arm built from the step binds every variable on its own.
+ */
+type Step = {
+
+	/**
+	 * The edges reaching `subject` from the root entry.
+	 */
+	readonly path: readonly SPARQL[]
+
+	/**
+	 * The resource holding the edge.
+	 */
+	readonly subject: Variable | Named
+
+} & (
+
+	| {
+
+	/**
+	 * The resource shape whose `rdf:type` triple the step reaches.
+	 */
+	readonly shape: ResourceShape
+
+}
+
+	| {
+
+	/**
+	 * The property branch whose stored edge the step reaches.
+	 */
+	readonly branch: Branch & { readonly entry: Property }
+
+	/**
+	 * The variable the edge binds its stored object to.
+	 */
+	readonly object: Variable
+
+}
+
+	)
 
 
 /**
@@ -316,27 +376,40 @@ function steps(
 
 		...(isTyped(shape) ? [{ path, subject, shape }] : []),
 
-		...getFlakeVariant(flake, shape).flatMap((branch): readonly Step[] => {
-
-			if ( isPropertyBranch(branch) && admits(branch.entry) ) {
-
-				const object = scope.resolve(branch);
-				const reach = stored(subject, branch.entry, object);
-
-				return reach === nil() ? [] : [
-					{ path, subject, branch, object },
-					...(descends(branch.entry) ? steps(scope, [...path, reach], object, branch, admits, descends) : [])
-				];
-
-			} else {
-
-				return [];
-
-			}
-
-		})
+		...getFlakeVariant(flake, shape).flatMap(branch => strides(scope, path, subject, branch, admits, descends))
 
 	]);
+
+}
+
+/**
+ * Walks one branch of a plan into the steps it contributes under `subject`: the stored edge of its property, where
+ * `admits` holds, followed by the {@link steps} under the resource it reaches where `descends` holds.
+ */
+function strides(
+	scope: Scope<Variable>,
+	path: readonly SPARQL[],
+	subject: Variable | Named,
+	branch: Branch,
+	admits: (property: Property) => boolean,
+	descends: (property: Property) => boolean
+): readonly Step[] {
+
+	if ( isPropertyBranch(branch) && admits(branch.entry) ) {
+
+		const object = scope.resolve(branch);
+		const reach = stored(subject, branch.entry, object);
+
+		return reach === nil() ? [] : [
+			{ path, subject, branch, object },
+			...(descends(branch.entry) ? steps(scope, [...path, reach], object, branch, admits, descends) : [])
+		];
+
+	} else {
+
+		return [];
+
+	}
 
 }
 
@@ -364,8 +437,10 @@ function stored(subject: Variable | Named, property: Property, object: Variable)
  * stored `rdf:type` triples are left to whichever shape declared them, untouched by a clearing update under them.
  */
 function isTyped(shape: Shape): boolean {
+
 	return shape.kind === "union" ? getShapeBranches(shape).some(isTyped)
 		: shape.kind === "resource" && shape.class !== undefined;
+
 }
 
 /**
@@ -373,7 +448,9 @@ function isTyped(shape: Shape): boolean {
  * property but a foreign one, which reads edges another property owns and a clearing update must leave as they are.
  */
 function isOwn(property: Property): boolean {
+
 	return property.foreign !== true;
+
 }
 
 /**
@@ -381,7 +458,9 @@ function isOwn(property: Property): boolean {
  * captive or plain reference keeps its own state, and only its link is retracted.
  */
 function isEmbedding(property: Property): boolean {
+
 	return getShapeBranches(property.range.shape).some(variant => variant.kind === "resource");
+
 }
 
 /**
@@ -393,7 +472,9 @@ function isCascading(property: Property): boolean {
 	return property.captive === true || embedded(eager(property.range.shape));
 
 	function embedded(shape: Shape): boolean {
+
 		return shape.kind === "union" ? getShapeBranches(shape).some(embedded) : shape.kind === "resource";
+
 	}
 
 }
