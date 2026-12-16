@@ -126,7 +126,8 @@ Applies to mutation suites: `create`, `insert`, `update`, `mutate`, `remove`, `d
 - **Partial updates**: `mutate` MUST show, for at least one slot of each primary-axis leaf, that a stated member is
 	replaced whole, that `null`, `[]` and `{}` delete it, and that a member left out or held as `undefined` is kept as
 	stored; it MUST also show that a patch deleting a required member, stating a foreign member or naming another
-	resource is rejected and leaves the resource untouched
+	resource is rejected and leaves the resource untouched. It MUST show the same for a patch breaking a check that
+	binds a stated member to one it leaves out, on the discount rule of `Product`, alongside a patch passing that check
 
 - **Union state encoding**: every mutation file MUST cover both the optional single union (`Vendor.address`) and the
 	multi-valued union (`Vendor.contacts`), exercising each admitting slot against both a **primitive variant** (for

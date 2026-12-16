@@ -62,8 +62,9 @@ import {
 	year
 } from "@grafctory/blue/string";
 import { union } from "@grafctory/blue/union";
-import type { Lazy } from "@grafctory/core";
+import { isNumber, type Lazy, type Optional } from "@grafctory/core";
 import { createNamespace } from "@grafctory/core/resource";
+import type { Trace } from "@grafctory/core/trace";
 import { rdfs } from "@grafctory/trio";
 
 
@@ -699,6 +700,7 @@ export function Products() {
  * Purchasable item with pricing, inventory, and media.
  *
  * Includes structured `reviews`, a required {@link Vendor} reference, and repeatable {@link Category} classifications.
+ * A `discount` is always smaller than the `price` it reduces, a rule binding two members that no single one can state.
  */
 export function Product() {
 
@@ -706,7 +708,9 @@ export function Product() {
 
 		class: toys.Product,
 
-		pattern: "/products/{sku}"
+		pattern: "/products/{sku}",
+
+		validators: [discounted]
 
 	}, {
 
@@ -927,5 +931,18 @@ export function Review() {
 		}))
 
 	});
+
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Checks that the discount of a product, where it states one, leaves a positive price.
+ */
+function discounted(product: { readonly [member: string]: unknown }): Optional<Trace> {
+
+	return !isNumber(product.price) || !isNumber(product.discount) || product.price+product.discount > 0 ? undefined
+		: ["expected discount below price"];
 
 }

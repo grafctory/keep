@@ -177,6 +177,56 @@ export function testPersistMutate(factory: TestFactory): void {
 
 			rejects("a member the shape doesn't declare", Product, products[0], { unknown: "x" });
 
+			// Product holds a discount below its price, a check binding two members: a patch stating the price alone
+			// is held to it against the discount it leaves out
+
+			it("should reject a state breaking a check against a member it leaves out", factory(async ({
+				store,
+				generate,
+				includes
+			}) => {
+
+				const discounted = lookup(products, product => product.discount !== undefined);
+				const discount = discounted?.discount;
+
+				if ( discounted !== undefined && discount !== undefined ) {
+
+					const existing = await generate(discounted, Product);
+
+					await expect(store.mutate({
+						entry: existing.id,
+						shape: Product,
+						state: { price: -discount/2 }
+					})).rejects.toBeInstanceOf(TraceError);
+
+					expect(await includes(existing, Product)).toBeTruthy();
+
+				}
+
+			}));
+
+			it("should accept a state passing a check against a member it leaves out", factory(async ({
+				store,
+				generate,
+				includes
+			}) => {
+
+				const discounted = lookup(products, product => product.discount !== undefined);
+				const discount = discounted?.discount;
+
+				if ( discounted !== undefined && discount !== undefined ) {
+
+					const existing = await generate(discounted, Product);
+					const price = -discount*2;
+
+					await store.mutate({ entry: existing.id, shape: Product, state: { price } });
+
+					expect(await includes({ ...existing, price }, Product)).toBeTruthy();
+
+				}
+
+			}));
+
 		});
 
 		describe("scalar properties", () => {

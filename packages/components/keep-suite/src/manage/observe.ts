@@ -182,9 +182,9 @@ export function testManageObserve(factory: TestFactory<Store>): void {
 
 				const { changes } = collect(store, [target1.id, target2.id]);
 
-				await store.update({ entry: target1.id, shape: Product, state: { ...target1, price: 1.00 } });
-				await store.update({ entry: target2.id, shape: Product, state: { ...target2, price: 2.00 } });
-				await store.update({ entry: other.id, shape: Product, state: { ...other, price: 3.00 } });
+				await store.update({ entry: target1.id, shape: Product, state: { ...target1, price: 101.00 } });
+				await store.update({ entry: target2.id, shape: Product, state: { ...target2, price: 102.00 } });
+				await store.update({ entry: other.id, shape: Product, state: { ...other, price: 103.00 } });
 
 				expect(changes).toContainEqual({ [target1.id]: true });
 				expect(changes).toContainEqual({ [target2.id]: true });
@@ -276,8 +276,8 @@ export function testManageObserve(factory: TestFactory<Store>): void {
 				store.observe(observer, target1.id);
 				store.observe(observer, target2.id);
 
-				await store.update({ entry: target1.id, shape: Product, state: { ...target1, price: 1.00 } });
-				await store.update({ entry: target2.id, shape: Product, state: { ...target2, price: 2.00 } });
+				await store.update({ entry: target1.id, shape: Product, state: { ...target1, price: 101.00 } });
+				await store.update({ entry: target2.id, shape: Product, state: { ...target2, price: 102.00 } });
 
 				expect(changes).toContainEqual({ [target1.id]: true });
 				expect(changes).toContainEqual({ [target2.id]: true });

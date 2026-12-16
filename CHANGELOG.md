@@ -17,6 +17,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   as changed must still match its shape. `@grafctory/keep-rest` sends the patch as a `PATCH` request
 - `@grafctory/keep-suite` checks partial updates across scalar, array, localised and union members, with their
   events and transaction isolation
+- `@grafctory/keep-suite` checks that a partial update is held to rules binding several members, over the new rule
+  keeping the `discount` of a sample `Product` below its `price`; a store seeded with products of its own must
+  respect the rule
 - `@grafctory/keep-sparql` stores and retrieves links declared with no target shape, returning them as bare references
 - `@grafctory/keep-suite` checks that a store keeps links with no target shape to any absolute IRI, returns them as
   bare references, refuses to expand them and filters on them, over the new sample `Category.matches` link
