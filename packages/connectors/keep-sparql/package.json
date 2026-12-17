@@ -61,7 +61,7 @@
     "@grafctory/wire-sparql-oxigraph": "^0.17.0",
     "@grafctory/wire-sparql-rdf4j": "^0.17.0",
     "oxigraph": "^0.5.13",
-    "testcontainers": "^12.1.0",
+    "testcontainers": "^12.2.3",
     "typescript": "^6.0.3",
     "vitest": "^4.0.13"
   }
