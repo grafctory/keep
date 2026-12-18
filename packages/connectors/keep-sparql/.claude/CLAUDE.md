@@ -7,6 +7,18 @@ description: Development guidelines and conventions for the SPARQL store engine.
 
 - [SPARQL 1.1 Query](https://www.w3.org/TR/sparql11-query/) - W3C query language for RDF
 - [Pass contract](../src/index.md) - the layers, the spine, the schema rule and the clause structure of every pass
+- [testcontainers](https://node.testcontainers.org/) - starts and stops the backend containers of the conformance suite
+	([GitHub](https://github.com/testcontainers/testcontainers-node))
+- [eclipse/rdf4j-workbench](https://hub.docker.com/r/eclipse/rdf4j-workbench) - RDF4J server behind the `rdf4j-*`
+	blocks, its memory store checked on every run ([GitHub](https://github.com/eclipse-rdf4j/rdf4j))
+- [ghcr.io/kurrawong/fuseki](https://github.com/Kurrawong/fuseki-container-image) - Apache Jena Fuseki server behind the
+	`fuseki-*` blocks
+- [oxigraph/oxigraph](https://hub.docker.com/r/oxigraph/oxigraph) - Oxigraph HTTP server behind the container `oxigraph`
+	block ([GitHub](https://github.com/oxigraph/oxigraph))
+- [adfreiburg/qlever](https://hub.docker.com/r/adfreiburg/qlever) - QLever server behind the `qlever` block
+	([GitHub](https://github.com/ad-freiburg/qlever))
+- [openlink/virtuoso-opensource-7](https://hub.docker.com/r/openlink/virtuoso-opensource-7) - Virtuoso server behind the
+	`virtuoso` block ([GitHub](https://github.com/openlink/virtuoso-opensource))
 
 # Design Principles
 
@@ -92,9 +104,18 @@ TSDoc, following the format defined in the root `CLAUDE.md`.
 	edit before moving on; the container and remote backend blocks are for final cross-backend verification, not the edit
 	loop.
 
+- **Container backends**: every other block starts its backend in a container through `testcontainers`, so it needs the
+	Docker runtime the repository references. `rdf4j-memory` runs on every `check`, CI included; the others run only when
+	their environment flag is set (`RDF4J_NATIVE`, `RDF4J_LMDB`, `FUSEKI_MEMORY`, `FUSEKI_TDB1`, `FUSEKI_TDB2`,
+	`OXIGRAPH`, `QLEVER`, `VIRTUOSO`), as in `RDF4J_NATIVE=1 npx vitest run src/index.test.ts -t rdf4j-native`. Image
+	tags are pinned in `src/index.test.ts` alone: bump them there, together with the Verified Backends table
+
 # Verified Backends
 
 The **Verified Backends** table in [README.md](../README.md) MUST be kept in sync with the per-backend `describe(...)`
-blocks in [src/index.test.ts](../src/index.test.ts): when adding, removing, or renaming a backend block, update both in
-the same change, keeping each row's version pinned to the source it exercises and its Connectors cell to the factories
-under test.
+blocks of the verified backends in [src/index.test.ts](../src/index.test.ts): when adding, removing, or renaming one,
+update both in the same change, keeping each row's version pinned to the source it exercises and its Connectors cell to
+the factories under test.
+
+Prospective backends keep their blocks in the test file but stay out of the table until verified: each is tracked by an
+open "Verify ... backend" issue, and gets its row in the change that closes it.

@@ -115,6 +115,10 @@ the backends and versions below, through the listed connectors.
 
 [oxigraph]: https://oxigraph.org/
 
+> [!NOTE]
+> Every backend but in-memory Oxigraph runs in a container, so checking it needs Docker Engine 28.0 or later. The
+> in-memory RDF4J backend is checked on every test run, so the test suite needs Docker too.
+
 # Support
 
 - open an [issue](https://github.com/grafctory/keep/issues) to report a problem or to suggest a new feature

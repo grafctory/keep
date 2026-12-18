@@ -10,6 +10,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased](https://github.com/grafctory/keep/compare/v0.18.0...HEAD)
 
+### Changed
+
+- Every package declares npm 11.5.1 or later in `engines`, next to Node.js 22.22.0, matching the npm release the
+  packages are built and published with
+
 ### Fixed
 
 - `@grafctory/keep-suite` takes `Awaitable` from `@grafctory/core/async` instead of `@vitest/utils`, which Vitest 5

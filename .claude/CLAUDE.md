@@ -14,6 +14,8 @@ description: Development guidelines and conventions for the @grafctory/keep pack
 - [@grafctory/qest](https://github.com/grafctory/qest) - Linked data models and query languages
 - [@grafctory/blue](https://github.com/grafctory/blue) - Model-driven linked data modeling
 - [@grafctory/tape](https://github.com/grafctory/tape) - Simplified logging facade over LogTape
+- [Docker](https://docs.docker.com/engine/) - container runtime `keep-sparql` starts its backend stores in, CI included
+	([GitHub](https://github.com/moby/moby))
 
 > [!CAUTION]
 > Any work depending on QEST semantics MUST be checked against the specs index at `@grafctory/qest/src/index.md`. The
