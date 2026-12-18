@@ -1,7 +1,1 @@
-{
-  "externalSymbolLinkMappings": {
-    "@grafctory/keep": {
-      "*": "https://grafctory.github.io/keep/"
-    }
-  }
-}
+{}

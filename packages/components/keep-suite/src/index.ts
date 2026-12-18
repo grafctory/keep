@@ -49,10 +49,10 @@
 import type { ResourceShape } from "@grafctory/blue/resource";
 import type { State } from "@grafctory/blue/value";
 import type { Eager, Lazy } from "@grafctory/core";
+import type { Awaitable } from "@grafctory/core/async";
 import type { DeepPartial } from "@grafctory/core/values";
 import type { Store, StoreClient } from "@grafctory/keep";
 import type { Reference, Resource } from "@grafctory/qest/state";
-import type { Awaitable } from "@vitest/utils";
 import { afterAll, beforeAll, describe } from "vitest";
 import type { TestFactory, TestFixture } from "./index.core.js";
 import { testManageClose } from "./manage/close.js";

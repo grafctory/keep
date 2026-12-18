@@ -43,7 +43,7 @@
   "scripts": {
     "clean": "ush rm dist docs node_modules",
     "build": "ush rm dist && tsc -p tsconfig.build.json",
-    "check": "npx vitest --typecheck run"
+    "check": "npx vitest --config ../../../vitest.config.ts --root . --typecheck run"
   },
   "dependencies": {
     "@grafctory/blue": "^0.18.0",
@@ -60,9 +60,8 @@
     "@grafctory/wire-sparql-http": "^0.17.0",
     "@grafctory/wire-sparql-oxigraph": "^0.17.0",
     "@grafctory/wire-sparql-rdf4j": "^0.17.0",
-    "oxigraph": "^0.5.13",
     "testcontainers": "^12.1.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.0.13"
+    "vitest": "^5.1.2"
   }
 }

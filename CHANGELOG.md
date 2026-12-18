@@ -10,6 +10,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased](https://github.com/grafctory/keep/compare/v0.18.0...HEAD)
 
+### Fixed
+
+- `@grafctory/keep-suite` takes `Awaitable` from `@grafctory/core/async` instead of `@vitest/utils`, which Vitest 5
+  no longer installs, so the suite compiles and type-checks against Vitest 5 as well as Vitest 4
+
 ## [0.18.0](https://github.com/grafctory/keep/compare/v0.17.0...v0.18.0) - 2026-12-17
 
 ### Added

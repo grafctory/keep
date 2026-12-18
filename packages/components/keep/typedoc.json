@@ -1,16 +1,1 @@
-{
-  "externalSymbolLinkMappings": {
-    "@grafctory/blue": {
-      "*": "https://grafctory.github.io/blue/",
-      "validate": "https://grafctory.github.io/blue/functions/index.validate.html"
-    },
-    "@grafctory/core": {
-      "*": "https://grafctory.github.io/core/"
-    },
-    "@grafctory/qest": {
-      "*": "https://grafctory.github.io/qest/",
-      "Reference": "https://grafctory.github.io/qest/types/state.Reference.html",
-      "Resource": "https://grafctory.github.io/qest/types/state.Resource.html"
-    }
-  }
-}
+{}

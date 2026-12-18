@@ -11,6 +11,140 @@
   "readme": "README.md",
   "hostedBaseUrl": "https://grafctory.github.io/keep/",
   "useFirstParagraphOfCommentAsSummary": true,
+  "highlightLanguages": [
+    "bash",
+    "console",
+    "css",
+    "html",
+    "javascript",
+    "json",
+    "jsonc",
+    "mermaid",
+    "tsx",
+    "typescript",
+    "yaml"
+  ],
+  "externalSymbolLinkMappings": {
+    "global": {
+      "Error": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error",
+      "fetch": "https://developer.mozilla.org/en-US/docs/Web/API/Window/fetch",
+      "RangeError": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RangeError",
+      "TypeError": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/TypeError"
+    },
+    "typescript": {
+      "Promise": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise",
+      "ReadonlyMap": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map",
+      "RegExp": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp",
+      "RequestInfo": "https://developer.mozilla.org/en-US/docs/Web/API/Window/fetch#resource",
+      "RequestInit": "https://developer.mozilla.org/en-US/docs/Web/API/RequestInit",
+      "URL": "https://developer.mozilla.org/en-US/docs/Web/API/URL"
+    },
+    "@grafctory/blue": {
+      "*": "https://grafctory.github.io/blue/",
+      "BooleanConstraints": "https://grafctory.github.io/blue/types/boolean.BooleanConstraints.html",
+      "BooleanShape": "https://grafctory.github.io/blue/types/boolean.BooleanShape.html",
+      "Delta": "https://grafctory.github.io/blue/types/value.Delta.html",
+      "DictionaryConstraints": "https://grafctory.github.io/blue/types/dictionary.DictionaryConstraints.html",
+      "Draft": "https://grafctory.github.io/blue/types/value.Draft.html",
+      "Id": "https://grafctory.github.io/blue/types/resource.Id.html",
+      "Match": "https://grafctory.github.io/blue/types/value.Match.html",
+      "Member": "https://grafctory.github.io/blue/types/resource.Member.html",
+      "Model": "https://grafctory.github.io/blue/types/value.Model.html",
+      "NumberRangeConstraints": "https://grafctory.github.io/blue/types/number.NumberRangeConstraints.html",
+      "NumberShape": "https://grafctory.github.io/blue/types/number.NumberShape.html",
+      "Property": "https://grafctory.github.io/blue/types/resource.Property.html",
+      "PropertyConstraints": "https://grafctory.github.io/blue/types/resource.PropertyConstraints.html",
+      "Range": "https://grafctory.github.io/blue/types/value.Range.html",
+      "ReferenceShape": "https://grafctory.github.io/blue/types/reference.ReferenceShape.html",
+      "ResourceShape": "https://grafctory.github.io/blue/types/resource.ResourceShape.html",
+      "Shape": "https://grafctory.github.io/blue/types/value.Shape.html",
+      "Slice": "https://grafctory.github.io/blue/types/value.Slice.html",
+      "State": "https://grafctory.github.io/blue/types/value.State.html",
+      "StringConstraints": "https://grafctory.github.io/blue/types/string.StringConstraints.html",
+      "StringShape": "https://grafctory.github.io/blue/types/string.StringShape.html",
+      "StringValueConstraints": "https://grafctory.github.io/blue/types/string.StringValueConstraints.html",
+      "Type": "https://grafctory.github.io/blue/types/resource.Type.html",
+      "UnionShape": "https://grafctory.github.io/blue/types/union.UnionShape.html",
+      "validate": "https://grafctory.github.io/blue/functions/index.validate.html"
+    },
+    "@grafctory/blue/resource": {
+      "PropertyConstraints.captive": "https://grafctory.github.io/blue/types/resource.PropertyConstraints.html#captive",
+      "PropertyConstraints.foreign": "https://grafctory.github.io/blue/types/resource.PropertyConstraints.html#foreign"
+    },
+    "@grafctory/blue/union": {
+      "getShapeBranches": "https://grafctory.github.io/blue/functions/union.getShapeBranches.html"
+    },
+    "@grafctory/blue/value": {
+      "*": "https://grafctory.github.io/blue/"
+    },
+    "@grafctory/core": {
+      "*": "https://grafctory.github.io/core/",
+      "Awaitable": "https://grafctory.github.io/core/types/async.Awaitable.html",
+      "DeepPartial": "https://grafctory.github.io/core/types/values.DeepPartial.html",
+      "Eager": "https://grafctory.github.io/core/types/index.Eager.html",
+      "Identifier": "https://grafctory.github.io/core/types/index.Identifier.html",
+      "Lazy": "https://grafctory.github.io/core/types/index.Lazy.html",
+      "Optional": "https://grafctory.github.io/core/types/index.Optional.html",
+      "Some": "https://grafctory.github.io/core/types/arrays.Some.html",
+      "Tag": "https://grafctory.github.io/core/types/language.Tag.html",
+      "TraceError": "https://grafctory.github.io/core/classes/trace.TraceError.html"
+    },
+    "@grafctory/core/trace": {
+      "TraceError": "https://grafctory.github.io/core/classes/trace.TraceError.html"
+    },
+    "@grafctory/core/values": {
+      "DeepPartial": "https://grafctory.github.io/core/types/values.DeepPartial.html"
+    },
+    "@grafctory/http": {
+      "Problem": "https://grafctory.github.io/http/types/reject.Problem.html"
+    },
+    "@grafctory/keep": {
+      "*": "https://grafctory.github.io/keep/"
+    },
+    "@grafctory/qest": {
+      "*": "https://grafctory.github.io/qest/",
+      "Atomic": "https://grafctory.github.io/qest/types/model.Atomic.html",
+      "Cell": "https://grafctory.github.io/qest/types/model.Cell.html",
+      "Literal": "https://grafctory.github.io/qest/types/state.Literal.html",
+      "Locale": "https://grafctory.github.io/qest/types/model.Locale.html",
+      "Options": "https://grafctory.github.io/qest/types/model.Options.html",
+      "Patch": "https://grafctory.github.io/qest/types/state.Patch.html",
+      "Projection": "https://grafctory.github.io/qest/types/model.Projection.html",
+      "Query": "https://grafctory.github.io/qest/types/model.Query.html",
+      "Reference": "https://grafctory.github.io/qest/types/state.Reference.html",
+      "Resource": "https://grafctory.github.io/qest/types/state.Resource.html",
+      "Slot": "https://grafctory.github.io/qest/types/model.Slot.html",
+      "Template": "https://grafctory.github.io/qest/types/model.Template.html",
+      "Transform": "https://grafctory.github.io/qest/types/model.Transform.html",
+      "Value": "https://grafctory.github.io/qest/types/state.Value.html"
+    },
+    "@grafctory/qest/model": {
+      "*": "https://grafctory.github.io/qest/"
+    },
+    "@grafctory/trio": {
+      "named": "https://grafctory.github.io/trio/functions/index.named.html",
+      "tagged": "https://grafctory.github.io/trio/functions/index.tagged.html",
+      "Term": "https://grafctory.github.io/trio/types/index.Term.html",
+      "typed": "https://grafctory.github.io/trio/functions/index.typed.html"
+    },
+    "@grafctory/wire-sparql": {
+      "Repository": "https://grafctory.github.io/wire/interfaces/_grafctory_wire-sparql.index.Repository.html",
+      "Repository.execute": "https://grafctory.github.io/wire/interfaces/_grafctory_wire-sparql.index.Repository.html#execute",
+      "SPARQL": "https://grafctory.github.io/wire/types/_grafctory_wire-sparql.index.SPARQL.html",
+      "Tuple": "https://grafctory.github.io/wire/types/_grafctory_wire-sparql.index.Tuple.html"
+    },
+    "string": {
+      "StringShape": "https://grafctory.github.io/blue/types/string.StringShape.html",
+      "string": "https://grafctory.github.io/blue/functions/string.string.html",
+      "text": "https://grafctory.github.io/blue/functions/string.text.html",
+      "markdown": "https://grafctory.github.io/blue/functions/string.markdown.html",
+      "date": "https://grafctory.github.io/blue/functions/string.date.html",
+      "email": "https://grafctory.github.io/blue/functions/string.email.html"
+    },
+    "dictionary": {
+      "dictionary": "https://grafctory.github.io/blue/functions/dictionary.dictionary.html"
+    }
+  },
   "favicon": "https://www.metreeca.com/200.svg",
   "sourceLinkExternal": true,
   "markdownLinkExternal": true,
@@ -31,74 +165,11 @@
   "headings": {
     "readme": false
   },
-  "highlightLanguages": [
-    "bash",
-    "console",
-    "css",
-    "html",
-    "javascript",
-    "json",
-    "jsonc",
-    "mermaid",
-    "tsx",
-    "typescript",
-    "yaml"
-  ],
-  "externalSymbolLinkMappings": {
-    "global": {
-      "Error": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error",
-      "RangeError": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RangeError",
-      "TypeError": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/TypeError",
-      "fetch": "https://developer.mozilla.org/en-US/docs/Web/API/Window/fetch"
-    },
-    "string": {
-      "StringShape": "https://grafctory.github.io/blue/types/string.StringShape.html",
-      "string": "https://grafctory.github.io/blue/functions/string.string.html",
-      "text": "https://grafctory.github.io/blue/functions/string.text.html",
-      "markdown": "https://grafctory.github.io/blue/functions/string.markdown.html",
-      "date": "https://grafctory.github.io/blue/functions/string.date.html",
-      "email": "https://grafctory.github.io/blue/functions/string.email.html"
-    },
-    "dictionary": {
-      "dictionary": "https://grafctory.github.io/blue/functions/dictionary.dictionary.html"
-    },
-    "@grafctory/blue/union": {
-      "getShapeBranches": "https://grafctory.github.io/blue/functions/union.getShapeBranches.html"
-    },
-    "@grafctory/blue/resource": {
-      "PropertyConstraints.foreign": "https://grafctory.github.io/blue/types/resource.PropertyConstraints.html#foreign",
-      "PropertyConstraints.captive": "https://grafctory.github.io/blue/types/resource.PropertyConstraints.html#captive"
-    },
-    "@grafctory/core": {
-      "Optional": "https://grafctory.github.io/core/types/index.Optional.html",
-      "TraceError": "https://grafctory.github.io/core/classes/trace.TraceError.html"
-    },
-    "@grafctory/core/trace": {
-      "TraceError": "https://grafctory.github.io/core/classes/trace.TraceError.html"
-    },
-    "@grafctory/core/values": {
-      "DeepPartial": "https://grafctory.github.io/core/types/values.DeepPartial.html"
-    },
-    "@grafctory/http": {
-      "Problem": "https://grafctory.github.io/http/types/reject.Problem.html"
-    },
-    "@grafctory/trio": {
-      "Term": "https://grafctory.github.io/trio/types/index.Term.html",
-      "named": "https://grafctory.github.io/trio/functions/index.named.html",
-      "tagged": "https://grafctory.github.io/trio/functions/index.tagged.html",
-      "typed": "https://grafctory.github.io/trio/functions/index.typed.html"
-    },
-    "@grafctory/wire-sparql": {
-      "Repository": "https://grafctory.github.io/wire/interfaces/_grafctory_wire-sparql.index.Repository.html",
-      "Repository.execute": "https://grafctory.github.io/wire/interfaces/_grafctory_wire-sparql.index.Repository.html#execute",
-      "SPARQL": "https://grafctory.github.io/wire/types/_grafctory_wire-sparql.index.SPARQL.html",
-      "Tuple": "https://grafctory.github.io/wire/types/_grafctory_wire-sparql.index.Tuple.html"
-    }
-  },
   "packageOptions": {
     "tsconfig": "./tsconfig.build.json",
     "readme": "none",
     "includeVersion": true,
+    "excludeExternals": true,
     "sortEntryPoints": false,
     "sort": [
       "source-order"
